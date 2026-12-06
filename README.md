@@ -1,6 +1,6 @@
 # NEXOS — Enter the Game. Control the Experience.
 
-**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 0.9.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 1.0.0 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
@@ -143,3 +143,17 @@ Push this project to a GitHub repository. The workflow at `.github/workflows/and
 7. Floating overlay.
 8. Settings and secure update channels.
 9. Device testing, profiling and release verification.
+
+## Known limitations
+
+- **Not production-ready.** Verified at the compilation level in CI; on-device runtime and instrumented UI tests are not run in this environment. Features are reported complete only when implemented and verified.
+- No update server is configured; no signing secrets are present; **release APK is unsigned** (optional secret-driven signing is prepared but not executed).
+- Shizuku status and consent are detected; **no privileged operations are executed**.
+- No real FPS/GPU/CPU-utilization sampling; no synthetic performance boosts; unavailable states are shown honestly.
+- No silent system modification, no irreversible changes, no killing apps, no disabling security protections, no hidden data collection.
+- Android-version-specific APIs are version-guarded (API 26 minSdk; API 28/30/34 features gated) but not emulated.
+- Floating overlay requires user grant of `SYSTEM_ALERT_WINDOW` + `REQUEST_INSTALL_PACKAGES`/`FOREGROUND_SERVICE*`; requires on-device verification.
+
+## Test report
+
+See `TEST_REPORT.md`. Summary: clean `gradle clean assembleDebug assembleRelease test` in CI; no unit/UI test sources; APK outputs + manifest + permissions verified; known limitations honestly listed; **not production-ready**.

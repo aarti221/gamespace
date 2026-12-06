@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0 — Final Integration and Release
+
+Date: 2026-12-06
+
+### Quality assurance
+- Full project inspection; previous milestones not assumed complete.
+- **Bug fixed:** session history was persisted but not restored; `sessions` started empty and `LaunchedEffect` re-persisted empty, wiping `nexos_sessions`. `loadSessions` now used; `sessions` restored from local persistence; `activeSession` restored. 
+- **Bug fixed:** stale UI strings (version, "Not integrated yet" for signed update manager / session history, already-implemented features) corrected for honesty.
+- **Bug fixed:** stale-string/version corrections; version bumped to 1.0.0.
+- Structural checks: brace/paren/bracket balance; no invalid `Modifier` syntax; no stale refs.
+- **CI:** clean Gradle build; assembleDebug; assembleRelease; `gradle test`; artifact publishing; `gradle clean`.
+
+### Testing state
+- Build-green in CI; no unit-test or UI-test sources are present; on-device runtime/instrumented testing not performed in this environment. **Not production-ready.**
+
 ## 0.9.0 — Secure Update System
 
 Date: 2026-12-06
