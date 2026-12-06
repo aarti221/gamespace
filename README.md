@@ -1,6 +1,6 @@
 # NEXOS — Enter the Game. Control the Experience.
 
-**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard Release · version 0.7.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay Release · version 0.8.0 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
@@ -53,6 +53,13 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 - Historical samples retained while monitoring for reliable metrics.
 - Battery-conscious update interval (2 seconds) while monitoring; no continuous background service.
 - Lifecycle-aware monitoring via composable effect; clear unavailable states.
+
+## Floating gaming overlay features in 0.8.0
+
+- Optional floating Nexos control overlay via a real Android `OverlayService`.
+- Floating Nexos icon; expandable compact panel; session timer; battery status; thermal status; selected profile; monitoring controls; return-to-Nexos; close overlay.
+- Overlay permission explained; grant via Android settings; `Settings.canDrawOverlays`; permission revocation handled; disable option.
+- Foreground-service compliance; lightweight; battery-conscious; no background processing when disabled; does not block touch input; responsive; landscape/portrait; scenario handling (denial, revocation, app closure, reopening, rotation).
 
 ## Landscape gaming dashboard features in 0.7.0
 

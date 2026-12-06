@@ -1794,12 +1794,60 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: Shiz
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("INTEGRATIONS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             StatusLine("Shizuku", if (shizuku.installed) "Installed · consent required" else "Not installed")
-            StatusLine("Floating overlay", "Not integrated yet")
+            StatusLine("Floating overlay", "Optional · see below")
             StatusLine("Signed update manager", "Not integrated yet")
             StatusLine("Session history", "Not integrated yet")
         }
         Spacer(Modifier.height(12.dp))
+        OverlayControls()
+        Spacer(Modifier.height(12.dp))
         Text("Nexos 0.2.0 • Smart Game Library build", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun OverlayControls() {
+    val context = LocalContext.current
+    var permissionGranted by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
+    var overlayEnabled by remember { mutableStateOf(false) }
+
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Text("FLOATING OVERLAY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("An optional floating Nexos control over games. It shows session timer, battery, thermal status and your selected profile. It never blocks touch input, runs no background processing when disabled, and can be closed or disabled at any time.", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        StatusLine("Overlay permission", if (permissionGranted) "Granted" else "Not granted")
+        StatusLine("Overlay enabled", if (overlayEnabled) "Yes" else "No")
+        Button(onClick = {
+            val intent = Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + context.packageName))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }, modifier = Modifier.fillMaxWidth()) {
+            Text("Grant overlay permission")
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { permissionGranted = android.provider.Settings.canDrawOverlays(context) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Re-check permission")
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = {
+            val granted = android.provider.Settings.canDrawOverlays(context)
+            permissionGranted = granted
+            if (granted) {
+                val serviceIntent = Intent(context, OverlayService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(serviceIntent) else context.startService(serviceIntent)
+                overlayEnabled = true
+            }
+        }, enabled = permissionGranted, modifier = Modifier.fillMaxWidth()) {
+            Text("Enable floating overlay")
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = {
+            context.stopService(Intent(context, OverlayService::class.java))
+            overlayEnabled = false
+        }, modifier = Modifier.fillMaxWidth()) {
+            Text("Disable floating overlay")
+        }
     }
 }
 

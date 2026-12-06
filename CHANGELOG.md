@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 — Floating Gaming Overlay
+
+Date: 2026-12-06
+
+### Added
+
+- Optional floating gaming control overlay via a real Android `OverlayService`.
+- Floating Nexos icon; expandable compact panel.
+- Session timer; battery status; thermal status; selected gaming profile; monitoring controls; return-to-Nexos; close overlay action.
+- Overlay permission handling: explains permission; routes to Android settings (`Settings.ACTION_MANAGE_OVERLAY_PERMISSION`); detects `Settings.canDrawOverlays`; handles permission revocation; disable option.
+- Foreground-service compliance: `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`, Android-14 `foregroundServiceType`, notification channel; `startForeground`.
+- Lightweight design; battery-conscious 2s refresh; no background processing when disabled; `FLAG_NOT_FOCUSABLE` so touch input is not intercepted; no unnecessary services.
+
+### Scenarios
+- Permission denial, permission revocation, app closure, overlay reopening and device rotation are handled (re-check permission; stopSelf when revoked; remove view on destroy; re-add on restart; compact responsive layout). Compile verified in CI; on-device verification recommended.
+
 ## 0.7.0 — Landscape Gaming Dashboard
 
 Date: 2026-12-06
