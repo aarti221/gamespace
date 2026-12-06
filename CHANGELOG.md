@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3.0 — Device Intelligence + Gaming Sessions
+
+Date: 2026-12-06
+
+### Added
+
+- Device Intelligence dashboard on the Performance tab:
+  - Device overview: Android version / API level, manufacturer and model, memory, battery level, battery temperature (when exposed by Android).
+  - Memory information card.
+  - Battery status card (level, charging state, temperature when exposed).
+  - Thermal intelligence card (current status, capability availability, user guidance) using the Android-supported `PowerManager.getCurrentThermalStatus()` API.
+  - Display information card (resolution, refresh-rate capability).
+  - Storage information card (available / total storage).
+  - Metric availability card honestly marking CPU/GPU/FPS sampling as not yet integrated.
+- Gaming session system:
+  - Start session, end session, elapsed time tracking, selected game tracking.
+  - Session history persisted locally and recent sessions / total recorded gaming time display.
+- Home screen now hosts the gaming sessions section with active session control and recent sessions.
+
+### Fixed
+
+- NEXOS 0.2.0 build failure: replaced invalid `FilterChip` usage with a custom `FilterPill` composable.
+- NEXOS 0.2.0 build failure: replaced invalid `Text` alignment parameter with `TextAlign.Center`.
+- NEXOS 0.3.0 build failure: replaced non-existent `android.os.ThermalManager` / `Context.THERMAL_SERVICE` references with the real Android `PowerManager` thermal API.
+- NEXOS 0.3.0 build failure: replaced removed `Context.getExternalStorageDirectory()` with supported storage APIs.
+
+### Limitations
+
+- Thermal status is read via Android-supported polling; no synthetic values are ever reported.
+- CPU utilization, GPU utilization / frequency, game FPS and frame pacing remain not sampled in this build.
+- Shizuku, floating overlay, signed update manager and full historical session graphs remain not integrated.
+
 ## 0.2.0 — Smart Game Library
 
 Date: 2026-12-06
