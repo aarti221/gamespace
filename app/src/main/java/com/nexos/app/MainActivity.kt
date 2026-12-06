@@ -10,7 +10,7 @@ import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
-import android.os.ThermalManager
+import android.os.PowerManager
 import android.util.DisplayMetrics
 import android.view.Display
 import androidx.activity.ComponentActivity
@@ -687,21 +687,23 @@ private fun readBatteryStatus(context: Context): Pair<Int, Boolean> {
 
 private fun readThermalState(context: Context): Triple<Boolean, Int, String> {
     if (Build.VERSION.SDK_INT < 30) return Triple(false, -1, "Unavailable")
-    val thermalManager = context.getSystemService(Context.THERMAL_SERVICE) as? ThermalManager
-    val statusCode = thermalManager?.currentThermalStatus ?: -1
+    val statusCode = context.getSystemService(PowerManager::class.java)?.getCurrentThermalStatus() ?: PowerManager.THERMAL_STATUS_NONE
     val statusLabel = when (statusCode) {
-        0 -> "Unknown"
-        1 -> "Cool"
-        2 -> "Warm"
-        3 -> "Hot"
+        PowerManager.THERMAL_STATUS_NONE -> "Not throttled"
+        PowerManager.THERMAL_STATUS_LIGHT -> "Light throttling"
+        PowerManager.THERMAL_STATUS_MODERATE -> "Moderate throttling"
+        PowerManager.THERMAL_STATUS_SEVERE -> "Severe throttling"
+        PowerManager.THERMAL_STATUS_CRITICAL -> "Critical throttling"
+        PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency shutdown"
+        PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown required"
         else -> "Unavailable"
     }
     return Triple(true, statusCode, statusLabel)
 }
 
 private fun readStorageBytes(context: Context): Pair<Long, Long>? {
-    val path = context.getExternalStorageDirectory()?.path ?: return null
-    val statFs = android.os.StatFs(path)
+    val storageDir = context.getExternalFilesDir(null) ?: context.cacheDir ?: return null
+    val statFs = android.os.StatFs(storageDir.path)
     val blockSize = statFs.blockSize.toLong()
     val totalBytes = blockSize * statFs.blockCount.toLong()
     val availableBytes = blockSize * statFs.availableBlocks.toLong()
@@ -875,8 +877,12 @@ private fun MonitorScreen() {
             StatusLine("Thermal capability", if (thermal.first) "Available" else "Unavailable")
             if (thermal.first) {
                 when (thermal.second) {
-                    3 -> StatusLine("Guidance", "Thermal warning: device is hot. Reduce CPU/GPU load and stop sustained benchmarking.")
-                    2 -> StatusLine("Guidance", "Warm: monitor sustained load and avoid further thermal stress.")
+                    PowerManager.THERMAL_STATUS_SEVERE -> StatusLine("Guidance", "Severe thermal throttling: reduce CPU/GPU load and stop sustained benchmarking.")
+                    PowerManager.THERMAL_STATUS_CRITICAL -> StatusLine("Guidance", "Critical thermal state: stop sustained gaming workloads immediately.")
+                    PowerManager.THERMAL_STATUS_EMERGENCY -> StatusLine("Guidance", "Emergency thermal shutdown imminent: stop gaming sessions immediately.")
+                    PowerManager.THERMAL_STATUS_MODERATE -> StatusLine("Guidance", "Moderate thermal throttling: avoid further sustained load.")
+                    PowerManager.THERMAL_STATUS_LIGHT -> StatusLine("Guidance", "Light thermal throttling: keep sustained load low.")
+                    PowerManager.THERMAL_STATUS_NONE -> StatusLine("Guidance", "No thermal throttling detected by Android.")
                     else -> StatusLine("Guidance", "No thermal action required by Android.")
                 }
             }
