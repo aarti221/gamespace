@@ -127,8 +127,8 @@ private fun NexosApp() {
     var scanning by remember { mutableStateOf(true) }
     var refreshKey by remember { mutableStateOf(0) }
     var scanError by remember { mutableStateOf<String?>(null) }
-    var sessions by remember { mutableStateOf<List<GameSession>>(emptyList()) }
-    var activeSession by remember { mutableStateOf<GameSession?>(null) }
+    var sessions by remember { mutableStateOf<List<GameSession>>(loadSessions(context)) }
+    var activeSession by remember { mutableStateOf<GameSession?>(loadSessions(context).firstOrNull { it.endedAt == null }) }
     var shizukuConsent by remember { mutableStateOf(prefs.getBoolean(KEY_SHIZUKU_CONSENT, false)) }
     var shizukuState by remember { mutableStateOf(ShizukuManager(context).refresh(prefs.getBoolean(KEY_SHIZUKU_CONSENT, false))) }
     var shizukuRefreshKey by remember { mutableStateOf(0) }
@@ -1795,15 +1795,15 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: Shiz
             Text("INTEGRATIONS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             StatusLine("Shizuku", if (shizuku.installed) "Installed · consent required" else "Not installed")
             StatusLine("Floating overlay", "Optional · see below")
-            StatusLine("Signed update manager", "Not integrated yet")
-            StatusLine("Session history", "Not integrated yet")
+            StatusLine("Signed update manager", "Implemented · no server configured")
+            StatusLine("Session history", "Integrated · local persistence")
         }
         Spacer(Modifier.height(12.dp))
         OverlayControls()
         Spacer(Modifier.height(12.dp))
         UpdateCenter()
         Spacer(Modifier.height(12.dp))
-        Text("Nexos 0.2.0 • Smart Game Library build", color = Muted, fontSize = 11.sp)
+        Text("Nexos 1.0.0 • build", color = Muted, fontSize = 11.sp)
     }
 }
 

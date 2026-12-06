@@ -26,11 +26,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Clean
+        run: gradle clean
+
       - name: Build debug APK
         run: gradle assembleDebug
 
       - name: Build release APK
         run: gradle assembleRelease
+
+      - name: Run available unit tests
+        run: gradle test
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
