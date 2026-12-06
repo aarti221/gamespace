@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +21,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +40,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.core.graphics.drawable.toBitmap
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -85,7 +90,8 @@ private enum class Page(val label: String, val icon: ImageVector) {
     Performance("Monitor", Icons.Default.ShowChart),
     Optimizer("Optimizer", Icons.Default.Tune),
     Settings("Settings", Icons.Default.Settings),
-    Shizuku("Shizuku", Icons.Default.Shield)
+    Shizuku("Shizuku", Icons.Default.Shield),
+    Dashboard("Dashboard", Icons.Default.Bolt)
 }
 
 private data class GameItem(
@@ -241,6 +247,25 @@ private fun NexosApp() {
                         prefs.edit().putString(KEY_MODE, next).apply()
                     }
                     Page.Shizuku -> ShizukuScreen(shizukuState, grantShizukuConsent, revokeShizukuConsent, refreshShizuku)
+                    Page.Dashboard -> DashboardScreen(
+                        library = library,
+                        selectedGame = selectedGame,
+                        mode = mode,
+                        shizuku = shizukuState,
+                        activeSession = activeSession,
+                        onSelectGame = { game -> selectedGame = game },
+                        onLaunch = { packageName -> launchApp(context, packageName) },
+                        onMode = { next ->
+                            mode = next
+                            prefs.edit().putString(KEY_MODE, next).apply()
+                        },
+                        onStartSession = startSession,
+                        onEndSession = endSession,
+                        onToggleFavorite = { packageName ->
+                            library = library.map { if (it.packageName == packageName) it.copy(favorite = !it.favorite) else it }
+                        },
+                        onNavigate = { target -> page = target }
+                    )
                 }
             }
         }
@@ -1405,6 +1430,338 @@ private fun OptimizerScreen(mode: String, onMode: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DashboardScreen(
+    library: List<GameEntry>,
+    selectedGame: GameItem?,
+    mode: String,
+    shizuku: ShizukuState,
+    activeSession: GameSession?,
+    onSelectGame: (GameItem) -> Unit,
+    onLaunch: (String) -> Unit,
+    onMode: (String) -> Unit,
+    onStartSession: (String, String) -> Unit,
+    onEndSession: () -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onNavigate: (Page) -> Unit
+) {
+    val context = LocalContext.current
+    val stats = rememberDeviceStats()
+    val thermal = readThermalState(context)
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(activeSession) {
+        if (activeSession == null) return@LaunchedEffect
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+
+    ScreenColumn {
+        Header("Gaming command center", "DASHBOARD")
+        Spacer(Modifier.height(12.dp))
+
+        if (landscape) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f)) {
+                    DashboardLeftPanel(library, selectedGame, onSelectGame, onToggleFavorite, onNavigate)
+                }
+                Box(Modifier.weight(1.4f)) {
+                    DashboardCenterPanel(context, selectedGame, mode, activeSession, onLaunch, onMode, onStartSession, onEndSession)
+                }
+                Box(Modifier.weight(1f)) {
+                    DashboardRightPanel(context, stats, thermal, shizuku)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            DashboardBottomArea(activeSession, now, selectedGame, stats, thermal, onStartSession, onEndSession, onNavigate, onLaunch)
+        } else {
+            DashboardLeftPanel(library, selectedGame, onSelectGame, onToggleFavorite, onNavigate)
+            Spacer(Modifier.height(12.dp))
+            DashboardCenterPanel(context, selectedGame, mode, activeSession, onLaunch, onMode, onStartSession, onEndSession)
+            Spacer(Modifier.height(12.dp))
+            DashboardRightPanel(context, stats, thermal, shizuku)
+            Spacer(Modifier.height(12.dp))
+            DashboardBottomArea(activeSession, now, selectedGame, stats, thermal, onStartSession, onEndSession, onNavigate, onLaunch)
+        }
+    }
+}
+
+@Composable
+private fun DashboardLeftPanel(
+    library: List<GameEntry>,
+    selectedGame: GameItem?,
+    onSelectGame: (GameItem) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onNavigate: (Page) -> Unit
+) {
+    val visible = library.filter { !it.removed }
+    val favorites = visible.filter { it.favorite }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Bolt, null, tint = Cyan, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("NEXOS", color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Gaming command center", color = Muted, fontSize = 10.sp)
+        Spacer(Modifier.height(12.dp))
+
+        Text("NAVIGATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        FilterPill(selected = false, label = "Home", onClick = { onNavigate(Page.Home) }, modifier = Modifier.fillMaxWidth())
+        FilterPill(selected = false, label = "Library", onClick = { onNavigate(Page.Library) }, modifier = Modifier.fillMaxWidth())
+        FilterPill(selected = false, label = "Monitor", onClick = { onNavigate(Page.Performance) }, modifier = Modifier.fillMaxWidth())
+        FilterPill(selected = false, label = "Optimizer", onClick = { onNavigate(Page.Optimizer) }, modifier = Modifier.fillMaxWidth())
+        FilterPill(selected = false, label = "Shizuku", onClick = { onNavigate(Page.Shizuku) }, modifier = Modifier.fillMaxWidth())
+        FilterPill(selected = false, label = "Settings", onClick = { onNavigate(Page.Settings) }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+
+        Text("GAME LIBRARY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        if (visible.isEmpty()) {
+            Text("No games in your library.", color = Muted, fontSize = 11.sp)
+        } else {
+            visible.take(8).forEach { entry ->
+                DashboardLibraryRow(entry, selectedGame?.packageName == entry.packageName, { onSelectGame(GameItem(entry.name, entry.packageName, null)) }, onToggleFavorite)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        Text("FAVORITES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        if (favorites.isEmpty()) {
+            Text("No favorites yet.", color = Muted, fontSize = 11.sp)
+        } else {
+            favorites.take(8).forEach { entry ->
+                DashboardLibraryRow(entry, selectedGame?.packageName == entry.packageName, { onSelectGame(GameItem(entry.name, entry.packageName, null)) }, onToggleFavorite)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardLibraryRow(
+    entry: GameEntry,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: (String) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Blue.copy(alpha = 0.22f) else Panel2)
+            .clickable { onClick() }.padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(Panel), Alignment.Center) {
+            Text(entry.name.take(1).uppercase(), color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(entry.name, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.packageName, color = Muted, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = { onToggleFavorite(entry.packageName) }) {
+            Icon(
+                imageVector = if (entry.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = if (entry.favorite) "Remove from favorites" else "Add to favorites",
+                tint = if (entry.favorite) Amber else Muted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardCenterPanel(
+    context: Context,
+    selectedGame: GameItem?,
+    mode: String,
+    activeSession: GameSession?,
+    onLaunch: (String) -> Unit,
+    onMode: (String) -> Unit,
+    onStartSession: (String, String) -> Unit,
+    onEndSession: () -> Unit
+) {
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Text("SELECTED GAME", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        if (selectedGame == null) {
+            Text("No game selected.", color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text("Choose a game from the library to launch it and assign a profile.", color = Muted, fontSize = 11.sp)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GameArtwork(context, selectedGame.packageName, selectedGame.name)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(selectedGame.name, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(selectedGame.packageName, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { onLaunch(selectedGame.packageName) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Launch ${selectedGame.name}")
+            }
+            Spacer(Modifier.height(10.dp))
+
+            Text("OPTIMIZATION PROFILE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OPTIMIZATION_PROFILES.forEach { profile ->
+                    val selectable = profile.status == MetricState.AVAILABLE
+                    FilterPill(
+                        selected = mode == profile.name,
+                        label = profile.name,
+                        onClick = { if (selectable) onMode(profile.name) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val profileInfo = OPTIMIZATION_PROFILES.firstOrNull { it.name == mode } ?: OPTIMIZATION_PROFILES.first()
+            Text(profileInfo.description, color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+
+            Text("SESSION CONTROLS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            if (activeSession == null) {
+                Button(onClick = { onStartSession(selectedGame.packageName, selectedGame.name) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Start session")
+                }
+            } else {
+                Button(onClick = onEndSession, modifier = Modifier.fillMaxWidth()) {
+                    Text("End session")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameArtwork(context: Context, packageName: String, name: String) {
+    val appIcon = remember(packageName) { loadAppIcon(context, packageName) }
+    val bitmap = remember(appIcon) { appIcon?.let { runCatching { it.toBitmap() }.getOrNull() } }
+    Box(Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)).background(Panel2), Alignment.Center) {
+        if (bitmap != null) {
+            Image(bitmap = bitmap.asImageBitmap(), contentDescription = name, modifier = Modifier.size(72.dp))
+        } else {
+            Text(name.take(1).uppercase(), color = Cyan, fontWeight = FontWeight.Bold, fontSize = 30.sp)
+        }
+    }
+}
+
+private fun loadAppIcon(context: Context, packageName: String): android.graphics.drawable.Drawable? {
+    return try {
+        context.packageManager.getApplicationIcon(packageName)
+    } catch (e: Exception) {
+        null
+    }
+}
+
+@Composable
+private fun DashboardRightPanel(
+    context: Context,
+    stats: DeviceStats,
+    thermal: Triple<Boolean, Int, String>,
+    shizuku: ShizukuState
+) {
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Text("DEVICE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        StatusLine("Android version", "Android ${Build.VERSION.RELEASE}  •  API ${Build.VERSION.SDK_INT}")
+        StatusLine("Device", "${Build.MANUFACTURER} ${Build.MODEL}")
+        Spacer(Modifier.height(10.dp))
+
+        Text("THERMAL", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        StatusLine("Thermal status", if (thermal.first) thermal.third else "Unavailable")
+        StatusLine("Thermal capability", if (thermal.first) "Available" else "Unavailable")
+        Spacer(Modifier.height(10.dp))
+
+        Text("MEMORY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        StatusLine("Memory used / total", stats.ram)
+        Spacer(Modifier.height(10.dp))
+
+        Text("BATTERY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        StatusLine("Battery level", stats.battery)
+        StatusLine("Charging", if (readBatteryStatus(context).second) "Charging" else "Not charging")
+        StatusLine("Battery temperature", stats.temperature)
+        Spacer(Modifier.height(10.dp))
+
+        Text("MONITORING AVAILABILITY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        StatusLine("Memory", "Available")
+        StatusLine("Battery", "Available")
+        StatusLine("Thermal", if (thermal.first) "Available" else "Unavailable")
+        StatusLine("GPU / FPS", "Unavailable")
+        StatusLine("Shizuku", if (shizuku.installed) "Installed" else "Not installed")
+    }
+}
+
+@Composable
+private fun DashboardBottomArea(
+    activeSession: GameSession?,
+    now: Long,
+    selectedGame: GameItem?,
+    stats: DeviceStats,
+    thermal: Triple<Boolean, Int, String>,
+    onStartSession: (String, String) -> Unit,
+    onEndSession: () -> Unit,
+    onNavigate: (Page) -> Unit,
+    onLaunch: (String) -> Unit
+) {
+    val sessionMs = if (activeSession != null) (now - activeSession.startedAt).coerceAtLeast(0L) else 0L
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Text("SESSION DURATION", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+        Text(formatDuration(sessionMs), color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        if (activeSession != null) {
+            Text(activeSession.gameName, color = Cyan, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Text("No active session", color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Text("QUICK TOOLS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (activeSession == null) {
+                Button(onClick = { if (selectedGame != null) onStartSession(selectedGame.packageName, selectedGame.name) }, enabled = selectedGame != null, modifier = Modifier.weight(1f)) {
+                    Text("Start session")
+                }
+            } else {
+                Button(onClick = onEndSession, modifier = Modifier.weight(1f)) {
+                    Text("End session")
+                }
+            }
+            Button(onClick = { onNavigate(Page.Performance) }, modifier = Modifier.weight(1f)) {
+                Text("Open monitor")
+            }
+            Button(onClick = { onNavigate(Page.Optimizer) }, modifier = Modifier.weight(1f)) {
+                Text("Open optimizer")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { if (selectedGame != null) onLaunch(selectedGame.packageName) }, enabled = selectedGame != null, modifier = Modifier.weight(1f)) {
+                Text("Launch")
+            }
+            Button(onClick = { onNavigate(Page.Library) }, modifier = Modifier.weight(1f)) {
+                Text("Open library")
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Text("PERFORMANCE STATUS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("Thermal: ${if (thermal.first) thermal.third else "Unavailable"}  ·  Memory: ${stats.ram}  ·  Battery: ${stats.battery}", color = Muted, fontSize = 10.sp)
     }
 }
 

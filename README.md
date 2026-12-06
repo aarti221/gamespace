@@ -1,6 +1,6 @@
 # NEXOS — Enter the Game. Control the Experience.
 
-**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization Release · version 0.6.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard Release · version 0.7.0 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
@@ -53,6 +53,17 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 - Historical samples retained while monitoring for reliable metrics.
 - Battery-conscious update interval (2 seconds) while monitoring; no continuous background service.
 - Lifecycle-aware monitoring via composable effect; clear unavailable states.
+
+## Landscape gaming dashboard features in 0.7.0
+
+- Premium landscape-oriented gaming control center on a new Dashboard tab.
+- LEFT PANEL: Nexos branding, game library, favorites, navigation.
+- CENTER PANEL: selected game, artwork/application icon, launch button, selected optimization profile, session controls.
+- RIGHT PANEL: device information, thermal status, memory, battery, monitoring availability.
+- BOTTOM AREA: session duration, quick tools, performance status.
+- Responsive landscape layout; landscape orientation support; portrait mode not broken.
+- Working navigation, real game launching, working profile selection, real device metrics, correct empty states; no decorative controls.
+- Design: deep navy background, electric-blue highlights, cyan accents, premium dark cards, clean typography, efficient transitions.
 
 ## Smart optimization engine features in 0.6.0
 

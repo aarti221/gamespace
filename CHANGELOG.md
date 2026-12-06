@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0 — Landscape Gaming Dashboard
+
+Date: 2026-12-06
+
+### Added
+
+- Premium landscape-oriented gaming control center on a new Dashboard tab:
+  - LEFT PANEL: Nexos branding, game library, favorites, navigation.
+  - CENTER PANEL: selected game, artwork/application icon, launch button, selected optimization profile, session controls.
+  - RIGHT PANEL: device information, thermal status, memory, battery, monitoring availability.
+  - BOTTOM AREA: session duration, quick tools, performance status.
+- Responsive layout; landscape orientation support; portrait mode preserved.
+- Real game launching; working navigation; working profile selection; real device metrics; correct empty states; no decorative controls.
+
+### Design
+- Deep navy background, electric-blue highlights, cyan accents, premium dark cards, clean typography, efficient transitions.
+
 ## 0.6.0 — Smart Optimization Engine
 
 Date: 2026-12-06
