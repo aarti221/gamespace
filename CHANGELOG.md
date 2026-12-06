@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 — Live Performance Monitoring
+
+Date: 2026-12-06
+
+### Added
+
+- Live performance monitoring dashboard on the Performance tab:
+  - Start/stop monitoring control and manual refresh.
+  - Live metric cards for memory usage, app process memory, CPU information, CPU utilization, display refresh rate, thermal status, battery status, storage information, GPU information and FPS.
+- Capability classification for every metric as AVAILABLE, LIMITED, UNSUPPORTED or PERMISSION REQUIRED, with the reason shown when unavailable.
+- Historical samples retained while monitoring for reliable metrics.
+
+### Engineering
+
+- Monitoring uses a battery-conscious 2 second update interval while active.
+- No continuous background service; monitoring is lifecycle-aware via composable effect.
+
+### Limitations
+
+- CPU utilization, GPU information and FPS reporting remain unavailable or permission-gated in this build.
+
 ## 0.4.0 — Shizuku Integration
 
 Date: 2026-12-06

@@ -1,6 +1,6 @@
 # NEXOS — Enter the Game. Control the Experience.
 
-**Smart Game Library + Device Intelligence + Shizuku Release · version 0.4.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring Release · version 0.5.0 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
@@ -20,6 +20,7 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 - Android-supported thermal status via `PowerManager.getCurrentThermalStatus()` with guidance states.
 - Gaming session tracking: start, end, elapsed time, selected game, persistent session history and recent/total recorded gaming time.
 - GitHub Actions debug/release build workflow.
+- Live performance monitoring dashboard with capability classification and start/stop control (0.5.0).
 
 ## Device Intelligence features in 0.3.0
 
@@ -44,6 +45,15 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 - Shizuku status and permissions screen with service status, permission status, diagnostics, capabilities, explanations, enable/disable actions and graceful unavailable states.
 - App continues to work normally without Shizuku.
 
+## Live performance monitoring features in 0.5.0
+
+- Live monitoring dashboard with start/stop control and manual refresh.
+- Live metric cards for memory usage, app process memory, CPU information, CPU utilization, display refresh rate, thermal status, battery status, storage information, GPU information and FPS.
+- Every metric is classified as AVAILABLE, LIMITED, UNSUPPORTED or PERMISSION REQUIRED, with the reason shown when unavailable.
+- Historical samples retained while monitoring for reliable metrics.
+- Battery-conscious update interval (2 seconds) while monitoring; no continuous background service.
+- Lifecycle-aware monitoring via composable effect; clear unavailable states.
+
 ## Game Library features in 0.2.0
 
 - Launchable app discovery via Android package metadata (package visibility respected, scanning off main thread).
@@ -62,6 +72,7 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 - Floating overlay and landscape cockpit.
 - Signed intelligence-data updates, APK update downloader and full historical session graphs.
 - Full persistent settings for every switch (haptics and reduced motion persist; remaining switches are local-state only).
+- Real CPU/GPU/FPS samplers and historical graphs; live monitoring in this build reports unavailable states honestly.
 
 The profile selector currently stores a user preference only. It does **not** change CPU/GPU clocks, kill background processes, bypass Android restrictions, or claim a performance gain.
 
@@ -90,7 +101,7 @@ Push this project to a GitHub repository. The workflow at `.github/workflows/and
 
 1. Foundation, visual system and navigation (0.1.0).
 2. Library persistence, search, favorites and game classification (0.2.0).
-3. Device capability registry and efficient metric samplers (in progress — device information and thermal status surfaced in 0.3.0).
+3. Device capability registry and efficient metric samplers (in progress — device information and thermal status surfaced in 0.3.0; live monitoring in 0.5.0).
 4. Shizuku connection and reviewed, reversible operation registry (status and consent surfaced in 0.4.0).
 5. Performance graphs and full session history.
 6. Landscape dashboard.

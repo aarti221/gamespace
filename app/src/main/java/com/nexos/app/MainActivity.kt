@@ -390,6 +390,47 @@ private fun HomeScreen(
 
 private data class DeviceStats(val ram: String, val battery: String, val temperature: String, val refresh: String)
 
+private enum class MetricState { AVAILABLE, LIMITED, UNSUPPORTED, PERMISSION_REQUIRED }
+
+private data class MetricInfo(
+    val key: String,
+    val label: String,
+    val state: MetricState,
+    val value: String,
+    val reason: String? = null
+)
+
+private data class MetricSample(val metric: String, val value: String, val timestamp: Long)
+
+private fun collectMetrics(context: Context): List<MetricInfo> {
+    val stats = readStats(context)
+    val thermal = readThermalState(context)
+    val storage = readStorageBytes(context)
+    val displayInfo = readDisplayInfo(context)
+    val processMemory = readProcessMemory(context)
+    return listOf(
+        MetricInfo("memory", "Memory usage", MetricState.AVAILABLE, stats.ram, null),
+        MetricInfo("process_memory", "App process memory", if (Build.VERSION.SDK_INT >= 28) MetricState.AVAILABLE else MetricState.UNSUPPORTED, processMemory, if (Build.VERSION.SDK_INT >= 28) null else "Requires Android 9 (API 28) or higher"),
+        MetricInfo("cpu_info", "CPU information", MetricState.LIMITED, "Not sampled", "Public Android APIs expose limited CPU detail in this build."),
+        MetricInfo("cpu_utilization", "CPU utilization", MetricState.UNSUPPORTED, "Not sampled", "No reliable public CPU sampling source is available without framework access."),
+        MetricInfo("refresh_rate", "Display refresh rate", MetricState.AVAILABLE, stats.refresh, null),
+        MetricInfo("thermal", "Thermal status", MetricState.AVAILABLE, thermal.third, null),
+        MetricInfo("battery", "Battery status", MetricState.AVAILABLE, stats.battery, null),
+        MetricInfo("storage", "Storage information", MetricState.AVAILABLE, if (storage == null) "Unavailable" else formatBytes(storage.first), if (storage == null) "Unavailable storage source" else null),
+        MetricInfo("gpu", "GPU information", MetricState.UNSUPPORTED, "Unavailable", "No universal public GPU API is available to ordinary applications."),
+        MetricInfo("fps", "Game FPS", MetricState.PERMISSION_REQUIRED, "Unavailable", "No reliable FPS source is permitted without game-mode or performance access.")
+    )
+}
+
+private fun readProcessMemory(context: Context): String {
+    if (Build.VERSION.SDK_INT < 28) return "Unavailable"
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val processes = am.runningAppProcesses ?: emptyList()
+    val process = processes.firstOrNull { it.processName.contains("nexos", ignoreCase = true) || it.pid == android.os.Process.myPid() }
+    val pss = process?.processMemoryInfo?.totalPss
+    return if (pss != null && pss > 0) "${pss / 1024 / 1024} MB" else "Unavailable"
+}
+
 @Composable
 private fun ShizukuScreen(
     shizuku: ShizukuState,
@@ -924,6 +965,19 @@ private fun MonitorScreen() {
     val thermal = readThermalState(context)
     val storage = readStorageBytes(context)
     val displayInfo = readDisplayInfo(context)
+    var monitoring by remember { mutableStateOf(false) }
+    var metrics by remember { mutableStateOf<List<MetricInfo>>(emptyList()) }
+    var sampleHistory by remember { mutableStateOf<List<MetricSample>>(emptyList()) }
+
+    LaunchedEffect(monitoring) {
+        if (!monitoring) return@LaunchedEffect
+        while (true) {
+            val snapshot = withContext(Dispatchers.IO) { collectMetrics(context) }
+            metrics = snapshot
+            sampleHistory = sampleHistory + snapshot.filter { it.state == MetricState.AVAILABLE }.map { MetricSample(it.label, it.value, System.currentTimeMillis()) }
+            kotlinx.coroutines.delay(2000)
+        }
+    }
 
     ScreenColumn {
         Header("System telemetry", "Performance")
@@ -995,8 +1049,60 @@ private fun MonitorScreen() {
             StatusLine("Game FPS", "Unavailable")
             StatusLine("Frame pacing / jank", "Not integrated")
         }
+        Spacer(Modifier.height(16.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.ShowChart, null, tint = Cyan, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (monitoring) "MONITORING ACTIVE" else "MONITORING STOPPED", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { monitoring = !monitoring }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (monitoring) "Stop monitoring" else "Start monitoring")
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { metrics = withContext(Dispatchers.IO) { collectMetrics(context) } }, modifier = Modifier.fillMaxWidth()) {
+                Text("Refresh metrics")
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        metrics.forEach { metric ->
+            MetricCard(metric)
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("RECENT SAMPLES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            sampleHistory.take(10).forEach { sample ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(sample.metric, color = White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Text(sample.value, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Text("Nexos deliberately does not draw synthetic performance graphs. Metrics will appear only after a supported sampler is implemented.", color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun MetricCard(metric: MetricInfo) {
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(metric.label, color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(metric.value, color = Cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(metric.state.name, color = when (metric.state) {
+                MetricState.AVAILABLE -> Cyan
+                MetricState.LIMITED -> Amber
+                MetricState.UNSUPPORTED -> Muted
+                MetricState.PERMISSION_REQUIRED -> Amber
+            }, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        }
+        if (metric.reason != null) {
+            Text("Reason: ${metric.reason}", color = Muted, fontSize = 10.sp)
+        }
     }
 }
 
