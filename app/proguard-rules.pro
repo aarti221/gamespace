@@ -1,0 +1,1 @@
+# Nexos ProGuard rules. Add reviewed keep rules as integrations are introduced.\n
