@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -339,6 +340,30 @@ private fun StatusLine(label: String, value: String) {
 }
 
 @Composable
+private fun FilterPill(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) Blue.copy(alpha = 0.25f) else Panel2)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Cyan else Muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
 private fun LibraryScreen(
     library: List<GameEntry>,
     scanning: Boolean,
@@ -403,14 +428,14 @@ private fun LibraryScreen(
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = filter == "all", onClick = { filter = "all" }) { Text("All apps") }
-                FilterChip(selected = filter == "games", onClick = { filter = "games" }) { Text("My games") }
-                FilterChip(selected = filter == "favorites", onClick = { filter = "favorites" }) { Text("Favorites") }
+                FilterPill(selected = filter == "all", label = "All apps", onClick = { filter = "all" })
+                FilterPill(selected = filter == "games", label = "My games", onClick = { filter = "games" })
+                FilterPill(selected = filter == "favorites", label = "Favorites", onClick = { filter = "favorites" })
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = sortBy == "name", onClick = { sortBy = "name" }) { Text("Name") }
-                FilterChip(selected = sortBy == "recent", onClick = { sortBy = "recent" }) { Text("Recently added") }
+                FilterPill(selected = sortBy == "name", label = "Name", onClick = { sortBy = "name" })
+                FilterPill(selected = sortBy == "recent", label = "Recently added", onClick = { sortBy = "recent" })
             }
             Spacer(Modifier.height(8.dp))
             Text("LAUNCHABLE APPS • GAME CLASSIFICATION IS USER-VERIFIED", color = Muted, fontSize = 9.sp, letterSpacing = .7.sp)
@@ -504,9 +529,9 @@ private fun GameDetailsScreen(
             Text(game.name.take(1).uppercase(), color = Cyan, fontWeight = FontWeight.Bold, fontSize = 36.sp)
         }
         Spacer(Modifier.height(16.dp))
-        Text(game.name, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold, textAlign = Alignment.Center, modifier = Modifier.fillMaxWidth())
+        Text(game.name, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(4.dp))
-        Text(game.packageName, color = Muted, fontSize = 11.sp, textAlign = Alignment.Center, modifier = Modifier.fillMaxWidth())
+        Text(game.packageName, color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(18.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("LIBRARY ENTRY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
