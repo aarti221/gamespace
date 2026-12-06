@@ -58,14 +58,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Navy = Color(0xFF070D1B)
-private val Panel = Color(0xFF101B31)
-private val Panel2 = Color(0xFF142440)
-private val Blue = Color(0xFF368BFF)
-private val Cyan = Color(0xFF55D9F2)
-private val Muted = Color(0xFF91A4C1)
-private val White = Color(0xFFF3F7FF)
+private val Navy = Color(0xFF070914)
+private val Panel = Color(0xFF111629)
+private val Panel2 = Color(0xFF1A2038)
+private val Blue = Color(0xFF5577FF)
+private val Cyan = Color(0xFF54E5E8)
+private val Muted = Color(0xFF9AA8C4)
+private val White = Color(0xFFF4F6FF)
 private val Amber = Color(0xFFFFC66D)
+private val Violet = Color(0xFF9B7BFF)
 
 private const val PREFS_NAME = "nexos_prefs"
 private const val KEY_MODE = "mode"
@@ -177,6 +178,12 @@ private fun NexosApp() {
     val revokeShizukuConsent: () -> Unit = { shizukuConsent = false }
     val refreshShizuku: () -> Unit = { shizukuRefreshKey += 1 }
 
+    var showLaunch by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(if (prefs.getBoolean(KEY_REDUCED_MOTION, false)) 650L else 1900L)
+        showLaunch = false
+    }
+
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Blue, secondary = Cyan, background = Navy,
@@ -184,6 +191,7 @@ private fun NexosApp() {
             onSurface = White
         )
     ) {
+        Box(Modifier.fillMaxSize().background(Navy)) {
         Scaffold(
             containerColor = Navy,
             bottomBar = {
@@ -268,6 +276,31 @@ private fun NexosApp() {
                     )
                 }
             }
+        }
+        if (showLaunch) NexosLaunchScreen()
+        }
+    }
+}
+
+@Composable
+private fun NexosLaunchScreen() {
+    var reveal by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { reveal = true }
+    val scale by animateFloatAsState(if (reveal) 1f else .72f, label = "nexos-logo-scale")
+    val alpha by animateFloatAsState(if (reveal) 1f else 0f, label = "nexos-logo-alpha")
+    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF20234B), Navy))), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(112.dp).clip(RoundedCornerShape(34.dp)).background(Brush.linearGradient(listOf(Cyan, Blue, Violet))).padding(3.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(31.dp)).background(Navy), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Bolt, contentDescription = null, tint = Cyan, modifier = Modifier.size((58 * scale).dp))
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("N E X O S", color = White.copy(alpha = alpha), fontSize = 27.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("CONTROL THE GAME. COMMAND THE DEVICE.", color = Cyan.copy(alpha = alpha), fontSize = 9.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.height(28.dp))
+            Text("2.0.0  •  BETA PREVIEW", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
         }
     }
 }
@@ -1803,7 +1836,17 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: Shiz
         Spacer(Modifier.height(12.dp))
         UpdateCenter()
         Spacer(Modifier.height(12.dp))
-        Text("Nexos 1.0.0 • build", color = Muted, fontSize = 11.sp)
+        Text("NEXOS 2.0.0-beta.1 • BUILD 11", color = Muted, fontSize = 11.sp)
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("BETA CHANNEL", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Spacer(Modifier.weight(1f))
+                Text("PREVIEW", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(7.dp))
+            Text("You are using the Nexos 2.0 beta preview.", color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("In-app beta delivery is being prepared. Updates are not available until a verified release feed is configured. Stable 1.0.0 remains a separate release line.", color = Muted, fontSize = 11.sp)
+        }
     }
 }
 

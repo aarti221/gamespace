@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.0.0-beta.1 — Nexos 2.0 Preview Foundation
+
+Date: 2026-12-06
+
+### Added
+- First beta identity: app version `2.0.0-beta.1`, version code `11`.
+- New deep-indigo / cyan / violet visual palette while retaining the existing navigation and feature screens.
+- Animated Nexos launch reveal with a reduced-motion-aware shorter intro.
+- Settings now identifies the beta preview and clearly states that the verified in-app release feed is not configured yet.
+
+### Preserved
+- Existing 1.0.0 game library, sessions, monitoring, optimizer, Shizuku detection, overlay, and secure update code remain in the project.
+- Stable 1.0.0 is not overwritten by this beta source line. A beta APK must use the same signing certificate to update an existing installation.
+
+### Verification
+- Source archive inspected and modified.
+- Local Gradle build attempted but blocked because this environment could not resolve `services.gradle.org`; compilation is therefore **not verified here**.
+- On-device launch animation, layout, overlay, and update behavior still require device testing.
+
+
 ## 1.0.0 — Final Integration and Release
 
 Date: 2026-12-06

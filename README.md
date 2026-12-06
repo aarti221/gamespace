@@ -1,10 +1,14 @@
-# NEXOS — Enter the Game. Control the Experience.
+# NEXOS — Control the Game. Command the Device.
 
-**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 1.0.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 2.0.0-beta.1 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
-## Included and functional in this release
+## Current beta status — 2.0.0-beta.1
+
+This is the first Nexos 2.0 preview source. It introduces the refreshed indigo/cyan/violet identity and launch reveal while retaining the 1.0.0 feature modules. The in-app beta release feed is **not configured** in this build; no live beta update is available yet. The beta has not been compiled in the current environment because the Gradle distribution host was unreachable. Do not treat this archive as a verified APK.
+
+## Included from the 1.0.0 foundation
 
 - Native Kotlin + Jetpack Compose application.
 - Original dark navy / electric-blue visual direction.
