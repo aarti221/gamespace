@@ -1,6 +1,6 @@
 # NEXOS — Enter the Game. Control the Experience.
 
-**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay Release · version 0.8.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 0.9.0 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
@@ -53,6 +53,14 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 - Historical samples retained while monitoring for reliable metrics.
 - Battery-conscious update interval (2 seconds) while monitoring; no continuous background service.
 - Lifecycle-aware monitoring via composable effect; clear unavailable states.
+
+## Secure update system features in 0.9.0
+
+- `UpdateManager` + `UpdateCenter` update center.
+- Current version display; update availability check; release information; version comparison; download progress; download error handling; installation handoff via Android-supported system installer; update history.
+- Security: verify update authenticity; verify cryptographic signatures; SHA-256 checksum; never install unverified APK; never bypass Android installation protections; no signing secrets in repository; no private signing keys in APK; secure HTTPS; install permissions explained.
+- Honest "no update server configured" state.
+- GitHub Actions prepared for debug/release builds, artifact publishing, versioned release packages; optional signing via GitHub secrets; no secrets committed.
 
 ## Floating gaming overlay features in 0.8.0
 

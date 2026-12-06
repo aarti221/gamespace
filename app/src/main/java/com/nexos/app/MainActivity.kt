@@ -1801,7 +1801,109 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: Shiz
         Spacer(Modifier.height(12.dp))
         OverlayControls()
         Spacer(Modifier.height(12.dp))
+        UpdateCenter()
+        Spacer(Modifier.height(12.dp))
         Text("Nexos 0.2.0 • Smart Game Library build", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun UpdateCenter() {
+    val context = LocalContext.current
+    val updateManager = remember { UpdateManager(context) }
+    var checkResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var history by remember { mutableStateOf(updateManager.loadUpdateHistory()) }
+
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Text("UPDATE CENTER", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+        Spacer(Modifier.height(8.dp))
+        StatusLine("Current version", updateManager.currentVersionName() + " (code " + updateManager.currentVersionCode() + ")")
+        StatusLine("Update server", updateManager.updateServerUrl ?: "Not configured")
+        StatusLine("Install permission", if (updateManager.canRequestPackageInstalls()) "Granted" else "Required")
+        if (updateManager.updateServerUrl.isNullOrBlank()) {
+            Text("No update server is configured in this build. Nexos cannot check for updates.", color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = {
+            checking = true
+            errorMessage = null
+            val result = updateManager.checkForUpdate()
+            checking = false
+            checkResult = result
+            if (result.state == UpdateState.ERROR) errorMessage = result.message
+            updateManager.recordUpdateHistory("CHECK", result.message)
+            history = updateManager.loadUpdateHistory()
+        }, enabled = !checking, modifier = Modifier.fillMaxWidth()) {
+            Text(if (checking) "Checking…" else "Check for updates")
+        }
+        checkResult?.let { result ->
+            Spacer(Modifier.height(8.dp))
+            StatusLine("Update status", result.state.name)
+            Text(result.message, color = Muted, fontSize = 11.sp)
+            result.release?.let { release ->
+                Spacer(Modifier.height(8.dp))
+                Text("RELEASE INFORMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                StatusLine("Latest version", release.versionName + " (code " + release.versionCode + ")")
+                if (release.changelog.isNotEmpty()) {
+                    Text(release.changelog, color = Muted, fontSize = 11.sp)
+                }
+                StatusLine("Verification", "HTTPS + SHA-256 + signature match required")
+                if (result.state == UpdateState.UPDATE_AVAILABLE) {
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {
+                        progress = 0
+                        errorMessage = null
+                        val dest = java.io.File(context.cacheDir, "updates/update-" + release.versionName + ".apk")
+                        dest.parentFile?.mkdirs()
+                        val ok = updateManager.downloadUpdate(release.downloadUrl, dest) { p -> progress = p }
+                        if (!ok) {
+                            errorMessage = "Download failed"
+                            progress = 0
+                        } else if (!updateManager.verifyChecksum(dest, release.sha256)) {
+                            errorMessage = "Checksum verification failed"
+                            dest.delete()
+                            progress = 0
+                        } else if (!updateManager.verifyApkSignature(dest.absolutePath)) {
+                            errorMessage = "Signature verification failed"
+                            dest.delete()
+                            progress = 0
+                        } else {
+                            val intent = updateManager.installUpdate(dest)
+                            if (intent != null) context.startActivity(intent) else errorMessage = "Install permission required or verification failed"
+                        }
+                        history = updateManager.loadUpdateHistory()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Download & verify update") }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Download progress: $progress%", color = Muted, fontSize = 11.sp)
+        if (errorMessage != null) {
+            Text(errorMessage ?: "", color = Amber, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("INSTALLATION PERMISSIONS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Text("Installing updates requires Android's 'Install unknown apps' permission. Nexos hands verified updates to Android's system installer, which asks you to confirm; it never silently installs, never bypasses Android protections, never stores signing secrets, and never embeds private signing keys.", color = Muted, fontSize = 11.sp)
+        Button(onClick = {
+            val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + context.packageName))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }, modifier = Modifier.fillMaxWidth()) { Text("Manage install permission") }
+        Spacer(Modifier.height(8.dp))
+        Text("UPDATE HISTORY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        if (history.isEmpty()) {
+            Text("No update history.", color = Muted, fontSize = 12.sp)
+        } else {
+            history.take(10).forEach { entry ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(entry.type, color = White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(entry.description, color = Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0 — Secure Update System
+
+Date: 2026-12-06
+
+### Added
+
+- Secure update system on a new `UpdateManager` layer and `UpdateCenter` UI.
+- Current version display (name + code).
+- Update availability check; release information; version comparison; update server status.
+- Update download with progress and error handling.
+- Installation handoff using Android-supported `PackageInstaller`-style system installer via `FileProvider` + `ACTION_VIEW`; system confirms; `REQUEST_INSTALL_PACKAGES` + `canRequestPackageInstalls`; routes to Android install-permission settings; install permissions explained.
+- Update history (local persistent).
+
+### Security
+- Verify update authenticity; verify cryptographic signatures (`PackageManager.getPackageArchiveInfo` + `GET_SIGNING_CERTIFICATES` matching installed signer); SHA-256 checksum verification; never install unverified APK; never bypass Android installation protections; no signing secrets in repository; no private signing keys in APK; secure HTTPS only; honest "no update server configured" state.
+
+### Release management
+- GitHub Actions prepared for debug builds, release builds, artifact publishing, versioned release packages; optional signing via GitHub secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`); no secrets committed.
+
 ## 0.8.0 — Floating Gaming Overlay
 
 Date: 2026-12-06
