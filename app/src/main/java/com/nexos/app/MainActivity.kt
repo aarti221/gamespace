@@ -845,7 +845,7 @@ private fun MonitorScreen() {
         Spacer(Modifier.height(14.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("DEVICE OVERVIEW", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height = 8.dp)
+            Spacer(Modifier.height(8.dp))
             StatusLine("Android version", "Android ${Build.VERSION.RELEASE}  •  API ${Build.VERSION.SDK_INT}")
             StatusLine("Device", "${Build.MANUFACTURER} ${Build.MODEL}")
             StatusLine("Memory used / total", stats.ram)
@@ -855,14 +855,14 @@ private fun MonitorScreen() {
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("MEMORY INFORMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height = 8.dp)
+            Spacer(Modifier.height(8.dp))
             StatusLine("Memory used / total", stats.ram)
             StatusLine("Available memory", stats.ram)
         }
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("BATTERY STATUS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height = 8.dp)
+            Spacer(Modifier.height(8.dp))
             StatusLine("Battery level", stats.battery)
             StatusLine("Charging", if (readBatteryStatus(context).second) "Charging" else "Not charging")
             StatusLine("Battery temperature", stats.temperature)
@@ -870,7 +870,7 @@ private fun MonitorScreen() {
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("THERMAL INTELLIGENCE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height = 8.dp)
+            Spacer(Modifier.height(8.dp))
             StatusLine("Thermal status", if (thermal.first) thermal.third else "Unavailable")
             StatusLine("Thermal capability", if (thermal.first) "Available" else "Unavailable")
             if (thermal.first) {
@@ -884,7 +884,7 @@ private fun MonitorScreen() {
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("DISPLAY INFORMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height = 8.dp)
+            Spacer(Modifier.height(8.dp))
             val displayInfo = readDisplayInfo(context)
             StatusLine("Resolution", if (displayInfo == null) "Unavailable" else "${displayInfo.first} x ${displayInfo.second}")
             StatusLine("Refresh rate", if (displayInfo == null) "Unavailable" else "${displayInfo.third} Hz")
@@ -892,7 +892,7 @@ private fun MonitorScreen() {
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("STORAGE INFORMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height = 8.dp)
+            Spacer(Modifier.height(8.dp))
             val storage = readStorageBytes(context)
             StatusLine("Available storage", if (storage == null) "Unavailable" else formatBytes(storage.first))
             StatusLine("Total storage", if (storage == null) "Unavailable" else formatBytes(storage.second))
@@ -900,13 +900,13 @@ private fun MonitorScreen() {
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("METRIC AVAILABILITY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height = 8.dp)
+            Spacer(Modifier.height(8.dp))
             StatusLine("CPU utilization", "Not sampled in this build")
             StatusLine("GPU utilization / frequency", "Unavailable")
             StatusLine("Game FPS", "Unavailable")
             StatusLine("Frame pacing / jank", "Not integrated")
         }
-        Spacer(Modifier.height = 12.dp)
+        Spacer(Modifier.height(12.dp))
         Text("Nexos deliberately does not draw synthetic performance graphs. Metrics will appear only after a supported sampler is implemented.", color = Muted, fontSize = 12.sp)
     }
 }
