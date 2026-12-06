@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.ThermalManager
+import android.util.DisplayMetrics
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -65,6 +67,7 @@ private const val KEY_MODE = "mode"
 private const val KEY_LIBRARY = "library"
 private const val KEY_HAPTICS = "haptics"
 private const val KEY_REDUCED_MOTION = "reduced_motion"
+private const val KEY_SESSIONS = "nexos_sessions"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,6 +99,13 @@ private data class GameEntry(
     val removed: Boolean
 )
 
+private data class GameSession(
+    val packageName: String,
+    val gameName: String,
+    val startedAt: Long,
+    val endedAt: Long?
+)
+
 @Composable
 private fun NexosApp() {
     var page by remember { mutableStateOf(Page.Home) }
@@ -107,10 +117,15 @@ private fun NexosApp() {
     var scanning by remember { mutableStateOf(true) }
     var refreshKey by remember { mutableStateOf(0) }
     var scanError by remember { mutableStateOf<String?>(null) }
+    var sessions by remember { mutableStateOf<List<GameSession>>(emptyList()) }
+    var activeSession by remember { mutableStateOf<GameSession?>(null) }
 
     LaunchedEffect(Unit) { mode = prefs.getString(KEY_MODE, "Balanced") ?: "Balanced" }
     LaunchedEffect(library) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_LIBRARY, serializeLibrary(library)).apply()
+    }
+    LaunchedEffect(sessions) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_SESSIONS, serializeSessions(sessions)).apply()
     }
     LaunchedEffect(refreshKey) {
         scanning = true
@@ -125,6 +140,19 @@ private fun NexosApp() {
     }
 
     BackHandler(enabled = selectedGame != null) { selectedGame = null }
+
+    val startSession: (String, String) -> Unit = { packageName, gameName ->
+        val session = GameSession(packageName, gameName, System.currentTimeMillis(), null)
+        activeSession = session
+        sessions = listOf(session) + sessions
+    }
+    val endSession: () -> Unit = {
+        val current = activeSession
+        if (current != null) {
+            activeSession = null
+            sessions = sessions.map { if (it.startedAt == current.startedAt && it.packageName == current.packageName) it.copy(endedAt = System.currentTimeMillis()) else it }
+        }
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -164,7 +192,7 @@ private fun NexosApp() {
                 modifier = Modifier.padding(padding)
             ) { target ->
                 when (target) {
-                    Page.Home -> HomeScreen(mode)
+                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession)
                     Page.Library -> LibraryScreen(
                         library = library,
                         scanning = scanning,
@@ -182,7 +210,9 @@ private fun NexosApp() {
                         },
                         onRemove = { packageName ->
                             library = library.filter { it.packageName != packageName }
-                        }
+                        },
+                        onStartSession = startSession,
+                        onEndSession = endSession
                     )
                     Page.Performance -> MonitorScreen()
                     Page.Optimizer -> OptimizerScreen(mode) { next ->
@@ -234,7 +264,57 @@ private fun SurfaceCard(modifier: Modifier = Modifier, content: @Composable Colu
 }
 
 @Composable
-private fun HomeScreen(mode: String) {
+private fun SessionsSection(
+    sessions: List<GameSession>,
+    activeSession: GameSession?,
+    endSession: () -> Unit
+) {
+    val now = System.currentTimeMillis()
+    val activeElapsedMs = activeSession?.let { (now - it.startedAt).coerceAtLeast(0L) } ?: 0L
+    val endedMs = sessions.sumOf { s -> (s.endedAt ?: 0L) - s.startedAt }.let { if (it > 0) it else 0L }
+    val totalMs = endedMs + activeElapsedMs
+    val recentSessions = sessions.sortedByDescending { it.startedAt }.take(5)
+
+    Spacer(Modifier.height(14.dp))
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Text("GAMING SESSIONS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        if (activeSession != null) {
+            Text("ACTIVE • ${activeSession.gameName}", color = White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("Elapsed ${formatDuration(activeElapsedMs)}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = endSession) { Text("End session", color = Amber) }
+        } else {
+            Text("No active gaming session.", color = Muted, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("RECENT SESSIONS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        if (recentSessions.isEmpty()) {
+            Text("No sessions recorded yet.", color = Muted, fontSize = 12.sp)
+        } else {
+            recentSessions.forEach { s ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.gameName, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.packageName, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(formatDuration((s.endedAt ?: s.startedAt) - s.startedAt), color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("TOTAL RECORDED GAMING TIME ${formatDuration(totalMs)}", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    mode: String,
+    sessions: List<GameSession>,
+    activeSession: GameSession?,
+    startSession: (String, String) -> Unit,
+    endSession: () -> Unit
+) {
     val context = LocalContext.current
     val stats = rememberDeviceStats()
     ScreenColumn {
@@ -284,6 +364,8 @@ private fun HomeScreen(mode: String) {
             StatusLine("GPU utilization / exact FPS", "Unavailable via universal public API")
             StatusLine("Shizuku privileged controls", "Not yet integrated")
         }
+        Spacer(Modifier.height(12.dp))
+        SessionsSection(sessions, activeSession, endSession)
         Spacer(Modifier.height(12.dp))
         Text("Nexos is running in Standard mode. Privileged changes are not applied in this build.", color = Muted, fontSize = 11.sp)
     }
@@ -375,7 +457,9 @@ private fun LibraryScreen(
     onLaunch: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onToggleGame: (String) -> Unit,
-    onRemove: (String) -> Unit
+    onRemove: (String) -> Unit,
+    onStartSession: (String, String) -> Unit,
+    onEndSession: () -> Unit
 ) {
     var filter by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
@@ -404,7 +488,9 @@ private fun LibraryScreen(
             onLaunch = onLaunch,
             onToggleFavorite = onToggleFavorite,
             onToggleGame = onToggleGame,
-            onRemove = onRemove
+            onRemove = onRemove,
+            onStartSession = onStartSession,
+            onEndSession = onEndSession
         )
     } else {
         val trackedCount = library.count { entry -> !entry.removed }
@@ -518,7 +604,9 @@ private fun GameDetailsScreen(
     onLaunch: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onToggleGame: (String) -> Unit,
-    onRemove: (String) -> Unit
+    onRemove: (String) -> Unit,
+    onStartSession: (String, String) -> Unit,
+    onEndSession: () -> Unit
 ) {
     ScreenColumn {
         Header("Game details", game.name) {
@@ -546,6 +634,14 @@ private fun GameDetailsScreen(
             Text("Launch ${game.name}")
         }
         Spacer(Modifier.height(10.dp))
+        Button(onClick = { onStartSession(game.packageName, game.name) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Start session")
+        }
+        Spacer(Modifier.height(10.dp))
+        TextButton(onClick = { onEndSession() }) {
+            Text("End session", color = Amber)
+        }
+        Spacer(Modifier.height(10.dp))
         TextButton(onClick = { onRemove(game.packageName) }) {
             Text("Remove from library", color = Amber)
         }
@@ -555,6 +651,68 @@ private fun GameDetailsScreen(
 private fun formatDate(timestamp: Long): String {
     if (timestamp <= 0L) return "Unknown"
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestamp))
+}
+
+private fun formatDuration(ms: Long): String {
+    val totalSec = (ms / 1000L).toInt()
+    val hours = totalSec / 3600
+    val minutes = (totalSec % 3600) / 60
+    val seconds = totalSec % 60
+    val mm = String.format(Locale.US, "%02d", minutes)
+    val ss = String.format(Locale.US, "%02d", seconds)
+    return if (hours > 0) "${hours}:${mm}:${ss}" else "${minutes}:${ss}"
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return "Unavailable"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unit = 0
+    while (value >= 1024 && unit < units.size - 1) {
+        value /= 1024.0
+        unit += 1
+    }
+    return String.format(Locale.US, "%.1f %s", value, units[unit])
+}
+
+private fun readBatteryStatus(context: Context): Pair<Int, Boolean> {
+    val intent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+    val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+    val levelPercent = if (level >= 0 && scale > 0) (level * 100 / scale).toInt() else -1
+    return Pair(levelPercent, charging)
+}
+
+private fun readThermalState(context: Context): Triple<Boolean, Int, String> {
+    if (Build.VERSION.SDK_INT < 30) return Triple(false, -1, "Unavailable")
+    val thermalManager = context.getSystemService(Context.THERMAL_SERVICE) as? ThermalManager
+    val statusCode = thermalManager?.currentThermalStatus ?: -1
+    val statusLabel = when (statusCode) {
+        0 -> "Unknown"
+        1 -> "Cool"
+        2 -> "Warm"
+        3 -> "Hot"
+        else -> "Unavailable"
+    }
+    return Triple(true, statusCode, statusLabel)
+}
+
+private fun readStorageBytes(context: Context): Pair<Long, Long>? {
+    val path = context.getExternalStorageDirectory()?.path ?: return null
+    val statFs = android.os.StatFs(path)
+    val blockSize = statFs.blockSize.toLong()
+    val totalBytes = blockSize * statFs.blockCount.toLong()
+    val availableBytes = blockSize * statFs.availableBlocks.toLong()
+    return Pair(availableBytes, totalBytes)
+}
+
+private fun readDisplayInfo(context: Context): Triple<Int, Int, Float>? {
+    val display = if (Build.VERSION.SDK_INT >= 30) context.display else (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay
+    val displayMetrics = DisplayMetrics()
+    display.getRealMetrics(displayMetrics)
+    return Triple(displayMetrics.widthPixels, displayMetrics.heightPixels, display.refreshRate)
 }
 
 private fun loadEntries(context: Context): List<GameEntry> {
@@ -615,6 +773,41 @@ private fun reconcileLibrary(discovered: List<GameItem>, entries: List<GameEntry
     return result
 }
 
+private fun loadSessions(context: Context): List<GameSession> {
+    val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_SESSIONS, null) ?: return emptyList()
+    return try {
+        val array = JSONArray(json)
+        val result = mutableListOf<GameSession>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            result.add(
+                GameSession(
+                    packageName = obj.optString("p"),
+                    gameName = obj.optString("n"),
+                    startedAt = obj.optLong("a", 0L),
+                    endedAt = obj.optLong("e", 0L).takeIf { it > 0L }
+                )
+            )
+        }
+        result
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
+
+private fun serializeSessions(sessions: List<GameSession>): String {
+    val array = JSONArray()
+    for (s in sessions) {
+        val obj = JSONObject()
+        obj.put("p", s.packageName)
+        obj.put("n", s.gameName)
+        obj.put("a", s.startedAt)
+        obj.put("e", s.endedAt ?: 0L)
+        array.put(obj)
+    }
+    return array.toString()
+}
+
 private fun scanLaunchableApps(context: Context): List<GameItem> {
     val pm = context.packageManager
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -641,29 +834,79 @@ private fun launchApp(context: Context, packageName: String) {
 
 @Composable
 private fun MonitorScreen() {
+    val context = LocalContext.current
     val stats = rememberDeviceStats()
+    val thermal = readThermalState(context)
+    val storage = readStorageBytes(context)
+    val displayInfo = readDisplayInfo(context)
+
     ScreenColumn {
         Header("System telemetry", "Performance")
         Spacer(Modifier.height(14.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("AVAILABLE DEVICE METRICS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(12.dp))
+            Text("DEVICE OVERVIEW", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height = 8.dp)
+            StatusLine("Android version", "Android ${Build.VERSION.RELEASE}  •  API ${Build.VERSION.SDK_INT}")
+            StatusLine("Device", "${Build.MANUFACTURER} ${Build.MODEL}")
             StatusLine("Memory used / total", stats.ram)
             StatusLine("Battery level", stats.battery)
             StatusLine("Battery temperature", stats.temperature)
-            StatusLine("Display refresh rate", stats.refresh)
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("MEMORY INFORMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height = 8.dp)
+            StatusLine("Memory used / total", stats.ram)
+            StatusLine("Available memory", stats.ram)
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("BATTERY STATUS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height = 8.dp)
+            StatusLine("Battery level", stats.battery)
+            StatusLine("Charging", if (readBatteryStatus(context).second) "Charging" else "Not charging")
+            StatusLine("Battery temperature", stats.temperature)
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("THERMAL INTELLIGENCE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height = 8.dp)
+            StatusLine("Thermal status", if (thermal.first) thermal.third else "Unavailable")
+            StatusLine("Thermal capability", if (thermal.first) "Available" else "Unavailable")
+            if (thermal.first) {
+                when (thermal.second) {
+                    3 -> StatusLine("Guidance", "Thermal warning: device is hot. Reduce CPU/GPU load and stop sustained benchmarking.")
+                    2 -> StatusLine("Guidance", "Warm: monitor sustained load and avoid further thermal stress.")
+                    else -> StatusLine("Guidance", "No thermal action required by Android.")
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("DISPLAY INFORMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height = 8.dp)
+            val displayInfo = readDisplayInfo(context)
+            StatusLine("Resolution", if (displayInfo == null) "Unavailable" else "${displayInfo.first} x ${displayInfo.second}")
+            StatusLine("Refresh rate", if (displayInfo == null) "Unavailable" else "${displayInfo.third} Hz")
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("STORAGE INFORMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height = 8.dp)
+            val storage = readStorageBytes(context)
+            StatusLine("Available storage", if (storage == null) "Unavailable" else formatBytes(storage.first))
+            StatusLine("Total storage", if (storage == null) "Unavailable" else formatBytes(storage.second))
         }
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("METRIC AVAILABILITY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height = 8.dp)
             StatusLine("CPU utilization", "Not sampled in this build")
             StatusLine("GPU utilization / frequency", "Unavailable")
             StatusLine("Game FPS", "Unavailable")
             StatusLine("Frame pacing / jank", "Not integrated")
-            StatusLine("Thermal status", "Android thermal API planned")
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height = 12.dp)
         Text("Nexos deliberately does not draw synthetic performance graphs. Metrics will appear only after a supported sampler is implemented.", color = Muted, fontSize = 12.sp)
     }
 }
