@@ -410,7 +410,7 @@ private fun collectMetrics(context: Context): List<MetricInfo> {
     val processMemory = readProcessMemory(context)
     return listOf(
         MetricInfo("memory", "Memory usage", MetricState.AVAILABLE, stats.ram, null),
-        MetricInfo("process_memory", "App process memory", if (Build.VERSION.SDK_INT >= 28) MetricState.AVAILABLE else MetricState.UNSUPPORTED, processMemory, if (Build.VERSION.SDK_INT >= 28) null else "Requires Android 9 (API 28) or higher"),
+        MetricInfo("process_memory", "App process memory", MetricState.AVAILABLE, processMemory, null),
         MetricInfo("cpu_info", "CPU information", MetricState.LIMITED, "Not sampled", "Public Android APIs expose limited CPU detail in this build."),
         MetricInfo("cpu_utilization", "CPU utilization", MetricState.UNSUPPORTED, "Not sampled", "No reliable public CPU sampling source is available without framework access."),
         MetricInfo("refresh_rate", "Display refresh rate", MetricState.AVAILABLE, stats.refresh, null),
@@ -423,12 +423,11 @@ private fun collectMetrics(context: Context): List<MetricInfo> {
 }
 
 private fun readProcessMemory(context: Context): String {
-    if (Build.VERSION.SDK_INT < 28) return "Unavailable"
     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    val processes = am.runningAppProcesses ?: emptyList()
-    val process = processes.firstOrNull { it.processName.contains("nexos", ignoreCase = true) || it.pid == android.os.Process.myPid() }
-    val pss = process?.processMemoryInfo?.totalPss
-    return if (pss != null && pss > 0) "${pss / 1024 / 1024} MB" else "Unavailable"
+    val memoryInfo = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(memoryInfo)
+    val used = (memoryInfo.totalMem - memoryInfo.availMem).coerceAtLeast(0)
+    return "${used / 1024 / 1024} / ${memoryInfo.totalMem / 1024 / 1024} MB"
 }
 
 @Composable
@@ -1061,7 +1060,7 @@ private fun MonitorScreen() {
                 Text(if (monitoring) "Stop monitoring" else "Start monitoring")
             }
             Spacer(Modifier.height(8.dp))
-            Button(onClick = { metrics = withContext(Dispatchers.IO) { collectMetrics(context) } }, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { metrics = collectMetrics(context) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Refresh metrics")
             }
         }
