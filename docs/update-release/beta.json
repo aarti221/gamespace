@@ -1,0 +1,9 @@
+{
+  "versionName": "2.0.0-beta.1",
+  "versionCode": 11,
+  "changelog": "NEXOS 2.0.0-beta.1 in-app update (beta channel). See GitHub release notes.",
+  "downloadUrl": "https://github.com/aarti221/gamespace/releases/download/v2.0.0-beta.1/Nexos-2.0.0-beta.1.apk",
+  "sha256": "f9e9e15ee1a8c35d16fd0f91d8d76de1f6403d26b12aa0582c7370bbd8214823",
+  "releaseNotesUrl": "https://github.com/aarti221/gamespace/releases/tag/v2.0.0-beta.1",
+  "publishedAt": "2026-12-06T18:25:37Z"
+}
