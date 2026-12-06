@@ -207,7 +207,7 @@ private fun NexosApp() {
                 modifier = Modifier.padding(padding)
             ) { target ->
                 when (target) {
-                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession, shizuku)
+                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession, shizukuState)
                     Page.Library -> LibraryScreen(
                         library = library,
                         scanning = scanning,
@@ -234,11 +234,11 @@ private fun NexosApp() {
                         mode = next
                         prefs.edit().putString(KEY_MODE, next).apply()
                     }
-                    Page.Settings -> SettingsScreen(mode, prefs, shizuku) { next ->
+                    Page.Settings -> SettingsScreen(mode, prefs, shizukuState) { next ->
                         mode = next
                         prefs.edit().putString(KEY_MODE, next).apply()
                     }
-                    Page.Sizuku -> ShizukuScreen(shizuku, grantShizukuConsent, revokeShizukuConsent, refreshShizuku)
+                    Page.Shizuku -> ShizukuScreen(shizukuState, grantShizukuConsent, revokeShizukuConsent, refreshShizuku)
                 }
             }
         }
