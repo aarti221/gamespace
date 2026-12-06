@@ -1,8 +1,8 @@
 # NEXOS — Enter the Game. Control the Experience.
 
-**Smart Game Library + Device Intelligence Release · version 0.3.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku Release · version 0.4.0 · Android / Kotlin / Jetpack Compose**
 
-Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0) and the Device Intelligence and gaming session tracking system (0.3.0). It is not a claim that every feature in the master specification is already complete.
+Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
 ## Included and functional in this release
 
@@ -32,6 +32,18 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 - Metric availability card honestly marking CPU/GPU/FPS sampling as not yet integrated.
 - Gaming sessions persisted locally; recent sessions and total recorded gaming time.
 
+## Shizuku integration features in 0.4.0
+
+- Dedicated Shizuku integration layer (`ShizukuManager`) that keeps privileged capability detection separate from the UI.
+- Shizuku installation detection via package visibility.
+- Shizuku service running detection.
+- Connection status with verified-only semantics.
+- Supported capabilities list.
+- Connection diagnostics.
+- User-controlled consent flow with persistent preference.
+- Shizuku status and permissions screen with service status, permission status, diagnostics, capabilities, explanations, enable/disable actions and graceful unavailable states.
+- App continues to work normally without Shizuku.
+
 ## Game Library features in 0.2.0
 
 - Launchable app discovery via Android package metadata (package visibility respected, scanning off main thread).
@@ -44,7 +56,7 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 
 ## Not implemented yet (explicitly)
 
-- Shizuku API / UserService and privileged operations.
+- Shizuku privileged operations and UserService execution; the 0.4.0 integration layer detects status and gates consent, but does not execute privileged commands yet.
 - Real CPU/GPU/FPS samplers and historical graphs.
 - Per-game performance profiles and per-game tuning.
 - Floating overlay and landscape cockpit.
@@ -79,7 +91,7 @@ Push this project to a GitHub repository. The workflow at `.github/workflows/and
 1. Foundation, visual system and navigation (0.1.0).
 2. Library persistence, search, favorites and game classification (0.2.0).
 3. Device capability registry and efficient metric samplers (in progress — device information and thermal status surfaced in 0.3.0).
-4. Shizuku connection and reviewed, reversible operation registry.
+4. Shizuku connection and reviewed, reversible operation registry (status and consent surfaced in 0.4.0).
 5. Performance graphs and full session history.
 6. Landscape dashboard.
 7. Floating overlay.

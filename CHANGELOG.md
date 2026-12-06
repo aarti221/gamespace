@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 — Shizuku Integration
+
+Date: 2026-12-06
+
+### Added
+
+- Dedicated Shizuku integration layer (`ShizukuManager`) keeping privileged capability detection separate from the UI.
+- Shizuku installation detection via package visibility.
+- Shizuku service running detection.
+- Connection status with verified-only semantics.
+- Supported capabilities list and connection diagnostics.
+- User-controlled consent flow persisted locally.
+- Shizuku status and permissions screen: service status, permission status, diagnostics, capabilities, explanations, enable/disable actions and graceful unavailable states.
+- App continues to work normally without Shizuku.
+
+### Changed
+
+- Home capability status and Settings integrations entry now reflect live Shizuku detection state.
+
+### Limitations
+
+- Shizuku privileged operations and UserService execution are not executed in this build; status and consent gating are surfaced only.
+
 ## 0.3.0 — Device Intelligence + Gaming Sessions
 
 Date: 2026-12-06
