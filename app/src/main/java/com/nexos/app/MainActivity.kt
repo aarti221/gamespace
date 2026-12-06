@@ -410,7 +410,7 @@ private fun collectMetrics(context: Context): List<MetricInfo> {
     val processMemory = readProcessMemory(context)
     return listOf(
         MetricInfo("memory", "Memory usage", MetricState.AVAILABLE, stats.ram, null),
-        MetricInfo("process_memory", "App process memory", MetricState.AVAILABLE, processMemory, null),
+        MetricInfo("process_memory", "App process memory", if (processMemory != null) MetricState.AVAILABLE else MetricState.UNSUPPORTED, processMemory ?: "Unavailable", if (processMemory != null) null else "Per-process memory is not available from the framework in this build."),
         MetricInfo("cpu_info", "CPU information", MetricState.LIMITED, "Not sampled", "Public Android APIs expose limited CPU detail in this build."),
         MetricInfo("cpu_utilization", "CPU utilization", MetricState.UNSUPPORTED, "Not sampled", "No reliable public CPU sampling source is available without framework access."),
         MetricInfo("refresh_rate", "Display refresh rate", MetricState.AVAILABLE, stats.refresh, null),
@@ -422,12 +422,11 @@ private fun collectMetrics(context: Context): List<MetricInfo> {
     )
 }
 
-private fun readProcessMemory(context: Context): String {
+private fun readProcessMemory(context: Context): String? {
     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    val memoryInfo = ActivityManager.MemoryInfo()
-    am.getMemoryInfo(memoryInfo)
-    val used = (memoryInfo.totalMem - memoryInfo.availMem).coerceAtLeast(0)
-    return "${used / 1024 / 1024} / ${memoryInfo.totalMem / 1024 / 1024} MB"
+    val info = am.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid()))?.firstOrNull()
+    val pss = info?.totalPss
+    return if (pss != null && pss > 0) "${pss / 1024} MB" else null
 }
 
 @Composable
