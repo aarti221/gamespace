@@ -68,6 +68,7 @@ private const val KEY_LIBRARY = "library"
 private const val KEY_HAPTICS = "haptics"
 private const val KEY_REDUCED_MOTION = "reduced_motion"
 private const val KEY_SESSIONS = "nexos_sessions"
+private const val KEY_SHIZUKU_CONSENT = "shizuku_consent"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,7 +82,8 @@ private enum class Page(val label: String, val icon: ImageVector) {
     Library("Library", Icons.Default.SportsEsports),
     Performance("Monitor", Icons.Default.ShowChart),
     Optimizer("Optimizer", Icons.Default.Tune),
-    Settings("Settings", Icons.Default.Settings)
+    Settings("Settings", Icons.Default.Settings),
+    Shizuku("Shizuku", Icons.Default.Shield)
 }
 
 private data class GameItem(
@@ -119,6 +121,9 @@ private fun NexosApp() {
     var scanError by remember { mutableStateOf<String?>(null) }
     var sessions by remember { mutableStateOf<List<GameSession>>(emptyList()) }
     var activeSession by remember { mutableStateOf<GameSession?>(null) }
+    var shizukuConsent by remember { mutableStateOf(prefs.getBoolean(KEY_SHIZUKU_CONSENT, false)) }
+    var shizukuState by remember { mutableStateOf(ShizukuManager(context).refresh(prefs.getBoolean(KEY_SHIZUKU_CONSENT, false))) }
+    var shizukuRefreshKey by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) { mode = prefs.getString(KEY_MODE, "Balanced") ?: "Balanced" }
     LaunchedEffect(library) {
@@ -126,6 +131,12 @@ private fun NexosApp() {
     }
     LaunchedEffect(sessions) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_SESSIONS, serializeSessions(sessions)).apply()
+    }
+    LaunchedEffect(shizukuConsent) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHIZUKU_CONSENT, shizukuConsent).apply()
+    }
+    LaunchedEffect(shizukuConsent, shizukuRefreshKey) {
+        shizukuState = ShizukuManager(context).refresh(shizukuConsent)
     }
     LaunchedEffect(refreshKey) {
         scanning = true
@@ -153,6 +164,10 @@ private fun NexosApp() {
             sessions = sessions.map { if (it.startedAt == current.startedAt && it.packageName == current.packageName) it.copy(endedAt = System.currentTimeMillis()) else it }
         }
     }
+
+    val grantShizukuConsent: () -> Unit = { shizukuConsent = true }
+    val revokeShizukuConsent: () -> Unit = { shizukuConsent = false }
+    val refreshShizuku: () -> Unit = { shizukuRefreshKey += 1 }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -192,7 +207,7 @@ private fun NexosApp() {
                 modifier = Modifier.padding(padding)
             ) { target ->
                 when (target) {
-                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession)
+                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession, shizuku)
                     Page.Library -> LibraryScreen(
                         library = library,
                         scanning = scanning,
@@ -219,10 +234,11 @@ private fun NexosApp() {
                         mode = next
                         prefs.edit().putString(KEY_MODE, next).apply()
                     }
-                    Page.Settings -> SettingsScreen(mode, prefs) { next ->
+                    Page.Settings -> SettingsScreen(mode, prefs, shizuku) { next ->
                         mode = next
                         prefs.edit().putString(KEY_MODE, next).apply()
                     }
+                    Page.Sizuku -> ShizukuScreen(shizuku, grantShizukuConsent, revokeShizukuConsent, refreshShizuku)
                 }
             }
         }
@@ -313,7 +329,8 @@ private fun HomeScreen(
     sessions: List<GameSession>,
     activeSession: GameSession?,
     startSession: (String, String) -> Unit,
-    endSession: () -> Unit
+    endSession: () -> Unit,
+    shizuku: ShizukuState
 ) {
     val context = LocalContext.current
     val stats = rememberDeviceStats()
@@ -362,7 +379,7 @@ private fun HomeScreen(
             StatusLine("System memory", "System reported")
             StatusLine("Battery temperature", stats.temperature)
             StatusLine("GPU utilization / exact FPS", "Unavailable via universal public API")
-            StatusLine("Shizuku privileged controls", "Not yet integrated")
+            StatusLine("Shizuku privileged controls", if (shizuku.available) "Available with user consent" else "Unavailable")
         }
         Spacer(Modifier.height(12.dp))
         SessionsSection(sessions, activeSession, endSession)
@@ -372,6 +389,72 @@ private fun HomeScreen(
 }
 
 private data class DeviceStats(val ram: String, val battery: String, val temperature: String, val refresh: String)
+
+@Composable
+private fun ShizukuScreen(
+    shizuku: ShizukuState,
+    onGrantConsent: () -> Unit,
+    onRevokeConsent: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    ScreenColumn {
+        Header("Optional capability", "Shizuku")
+        Spacer(Modifier.height(14.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("SHIZUKU STATUS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            StatusLine("Shizuku installed", if (shizuku.installed) "Yes" else "No")
+            StatusLine("Service running", if (shizuku.serviceRunning) "Yes" else "No")
+            StatusLine("User consent", if (shizuku.consentGranted) "Granted" else "Not granted")
+            StatusLine("Connection verified", if (shizuku.connected) "Yes" else "No")
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("SUPPORTED CAPABILITIES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            shizuku.capabilities.forEach { capability ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Shield, null, tint = Cyan, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(capability, color = White, fontSize = 12.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("CONNECTION DIAGNOSTICS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            shizuku.diagnostics.forEach { diagnostic ->
+                val separator = diagnostic.indexOf(":")
+                if (separator >= 0) {
+                    StatusLine(diagnostic.substring(0, separator), diagnostic.substring(separator + 1).trim())
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("HOW SHIZUKU WORKS IN NEXOS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("Shizuku is an optional, user-installed capability that runs selected operations with elevated identity. Nexos does not silently execute privileged commands; every advanced operation requires explicit user consent and an allowlist review.", color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        if (shizuku.installed && shizuku.serviceRunning && !shizuku.consentGranted) {
+            Button(onClick = onGrantConsent, modifier = Modifier.fillMaxWidth()) {
+                Text("Enable advanced controls")
+            }
+        }
+        if (shizuku.consentGranted) {
+            Button(onClick = onRevokeConsent, modifier = Modifier.fillMaxWidth()) {
+                Text("Revoke consent")
+            }
+        }
+        Button(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
+            Text("Check status")
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Nexos continues to work normally without Shizuku. No game, performance or system data is collected or transmitted.", color = Muted, fontSize = 11.sp)
+    }
+}
 
 @Composable
 private fun rememberDeviceStats(): DeviceStats {
@@ -961,7 +1044,7 @@ private fun OptimizerScreen(mode: String, onMode: (String) -> Unit) {
 }
 
 @Composable
-private fun SettingsScreen(mode: String, prefs: SharedPreferences, onMode: (String) -> Unit) {
+private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: ShizukuState, onModeChange: (String) -> Unit) {
     var haptics by remember { mutableStateOf(prefs.getBoolean(KEY_HAPTICS, true)) }
     var reducedMotion by remember { mutableStateOf(prefs.getBoolean(KEY_REDUCED_MOTION, false)) }
     ScreenColumn {
@@ -988,7 +1071,7 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, onMode: (Stri
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("INTEGRATIONS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-            StatusLine("Shizuku", "Not integrated yet")
+            StatusLine("Shizuku", if (shizuku.installed) "Installed · consent required" else "Not installed")
             StatusLine("Floating overlay", "Not integrated yet")
             StatusLine("Signed update manager", "Not integrated yet")
             StatusLine("Session history", "Not integrated yet")
