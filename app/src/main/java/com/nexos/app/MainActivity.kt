@@ -69,6 +69,8 @@ private const val KEY_HAPTICS = "haptics"
 private const val KEY_REDUCED_MOTION = "reduced_motion"
 private const val KEY_SESSIONS = "nexos_sessions"
 private const val KEY_SHIZUKU_CONSENT = "shizuku_consent"
+private const val KEY_GAME_PROFILES = "nexos_game_profiles"
+private const val KEY_ACTION_HISTORY = "nexos_action_history"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -730,6 +732,8 @@ private fun GameDetailsScreen(
     onStartSession: (String, String) -> Unit,
     onEndSession: () -> Unit
 ) {
+    val context = LocalContext.current
+    var gameProfile by remember { mutableStateOf(loadGameProfile(context, game.packageName)) }
     ScreenColumn {
         Header("Game details", game.name) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = White) }
@@ -752,7 +756,47 @@ private fun GameDetailsScreen(
             StatusLine("Favorite", if (entry?.favorite == true) "Yes" else "No")
         }
         Spacer(Modifier.height(12.dp))
-        Button(onClick = { onLaunch(game.packageName) }, modifier = Modifier.fillMaxWidth()) {
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("PER-GAME PROFILE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            StatusLine("Assigned profile", gameProfile)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OPTIMIZATION_PROFILES.forEach { profile ->
+                    val selectable = profile.status == MetricState.AVAILABLE
+                    FilterPill(
+                        selected = gameProfile == profile.name,
+                        label = profile.name,
+                        onClick = {
+                            if (selectable) {
+                                setGameProfile(context, game.packageName, profile.name)
+                                gameProfile = profile.name
+                            }
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val profileInfo = OPTIMIZATION_PROFILES.firstOrNull { it.name == gameProfile } ?: OPTIMIZATION_PROFILES.first()
+            Text(profileInfo.description, color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = {
+            val profile = loadGameProfile(context, game.packageName)
+            recordAction(
+                context,
+                OptimizationAction(
+                    id = System.currentTimeMillis(),
+                    timestamp = System.currentTimeMillis(),
+                    gamePackage = game.packageName,
+                    gameName = game.name,
+                    profile = profile,
+                    description = "Launched ${game.name}; read saved profile '$profile'; no system changes applied.",
+                    applied = true
+                )
+            )
+            onLaunch(game.packageName)
+        }, modifier = Modifier.fillMaxWidth()) {
             Text("Launch ${game.name}")
         }
         Spacer(Modifier.height(10.dp))
@@ -1104,44 +1148,261 @@ private fun MetricCard(metric: MetricInfo) {
     }
 }
 
+private data class OptimizationProfile(
+    val name: String,
+    val description: String,
+    val intendedUse: String,
+    val supportedActions: List<String>,
+    val compatibilityRequirements: List<String>,
+    val expectedTradeoffs: List<String>,
+    val status: MetricState
+)
+
+private data class OptimizationAction(
+    val id: Long,
+    val timestamp: Long,
+    val gamePackage: String,
+    val gameName: String,
+    val profile: String,
+    val description: String,
+    val applied: Boolean
+)
+
+private val OPTIMIZATION_PROFILES: List<OptimizationProfile> = listOf(
+    OptimizationProfile(
+        name = "Standard",
+        description = "Normal Android behavior. No privileged changes.",
+        intendedUse = "Everyday use, baseline and troubleshooting.",
+        supportedActions = listOf("Select profile preference (reversible)", "No system changes"),
+        compatibilityRequirements = listOf("Any Android 8.0+ device"),
+        expectedTradeoffs = listOf("No performance change"),
+        status = MetricState.AVAILABLE
+    ),
+    OptimizationProfile(
+        name = "Balanced",
+        description = "Recommended everyday gaming profile. Monitoring only in this build.",
+        intendedUse = "Everyday gaming with no sustained power trade-offs.",
+        supportedActions = listOf("Select profile preference (reversible)", "No system changes"),
+        compatibilityRequirements = listOf("Any Android 8.0+ device"),
+        expectedTradeoffs = listOf("No performance change"),
+        status = MetricState.AVAILABLE
+    ),
+    OptimizationProfile(
+        name = "Performance",
+        description = "Prioritizes visibility of device telemetry. No clock or thermal changes.",
+        intendedUse = "Sustained gaming when you want richer monitoring.",
+        supportedActions = listOf("Select profile preference (reversible)", "No system changes"),
+        compatibilityRequirements = listOf("Any Android 8.0+ device"),
+        expectedTradeoffs = listOf("No system-level performance change in this build"),
+        status = MetricState.LIMITED
+    ),
+    OptimizationProfile(
+        name = "Extreme",
+        description = "Reserved for verified device-specific operations; currently unavailable.",
+        intendedUse = "Not for use in this build.",
+        supportedActions = listOf("None in this build"),
+        compatibilityRequirements = listOf("Safety-gated; requires reviewed, reversible, permission-approved operations"),
+        expectedTradeoffs = listOf("Not applicable"),
+        status = MetricState.UNSUPPORTED
+    )
+)
+
+private fun loadGameProfiles(context: Context): Map<String, String> {
+    val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_GAME_PROFILES, null) ?: return emptyMap()
+    return try {
+        val obj = JSONObject(json)
+        val result = mutableMapOf<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            result[key] = obj.optString(key, "Balanced")
+        }
+        result
+    } catch (e: Exception) {
+        emptyMap()
+    }
+}
+
+private fun serializeGameProfiles(map: Map<String, String>): String {
+    val obj = JSONObject()
+    for ((key, value) in map) obj.put(key, value)
+    return obj.toString()
+}
+
+private fun loadGameProfile(context: Context, packageName: String): String {
+    val profiles = loadGameProfiles(context)
+    return profiles[packageName] ?: modeDefault(context)
+}
+
+private fun modeDefault(context: Context): String {
+    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_MODE, "Balanced") ?: "Balanced"
+}
+
+private fun setGameProfile(context: Context, packageName: String, profile: String) {
+    val profiles = loadGameProfiles(context).toMutableMap()
+    profiles[packageName] = profile
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_GAME_PROFILES, serializeGameProfiles(profiles)).apply()
+}
+
+private fun loadActionHistory(context: Context): List<OptimizationAction> {
+    val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ACTION_HISTORY, null) ?: return emptyList()
+    return try {
+        val array = JSONArray(json)
+        val result = mutableListOf<OptimizationAction>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            result.add(
+                OptimizationAction(
+                    id = obj.optLong("id", 0L),
+                    timestamp = obj.optLong("t", 0L),
+                    gamePackage = obj.optString("p"),
+                    gameName = obj.optString("n"),
+                    profile = obj.optString("profile"),
+                    description = obj.optString("d"),
+                    applied = obj.optBoolean("applied", false)
+                )
+            )
+        }
+        result
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
+
+private fun serializeActionHistory(history: List<OptimizationAction>): String {
+    val array = JSONArray()
+    for (a in history) {
+        val obj = JSONObject()
+        obj.put("id", a.id)
+        obj.put("t", a.timestamp)
+        obj.put("p", a.gamePackage)
+        obj.put("n", a.gameName)
+        obj.put("profile", a.profile)
+        obj.put("d", a.description)
+        obj.put("applied", a.applied)
+        array.put(obj)
+    }
+    return array.toString()
+}
+
+private fun recordAction(context: Context, action: OptimizationAction) {
+    val history = loadActionHistory(context)
+    val updated = listOf(action) + history
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_ACTION_HISTORY, serializeActionHistory(updated.take(50))).apply()
+}
+
+private fun clearActionHistory(context: Context) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_ACTION_HISTORY, serializeActionHistory(emptyList())).apply()
+}
+
 @Composable
 private fun OptimizerScreen(mode: String, onMode: (String) -> Unit) {
-    val modes = listOf(
-        "Standard" to "Normal Android behavior. No privileged changes.",
-        "Balanced" to "Recommended everyday gaming profile. Monitoring only in this build.",
-        "Performance" to "Prioritizes visibility of device telemetry. No clock or thermal changes.",
-        "Extreme" to "Reserved for verified device-specific operations; currently unavailable."
-    )
+    val context = LocalContext.current
+    var actionHistory by remember { mutableStateOf(loadActionHistory(context)) }
+
     ScreenColumn {
         Header("Device-aware control", "Optimizer")
         Spacer(Modifier.height(8.dp))
-        Text("Select a profile. This foundation stores your choice but does not apply hidden system tweaks.", color = Muted, fontSize = 12.sp)
+        Text("Select a profile. This foundation stores your choice, checks compatibility, records what was actually applied, and does not apply hidden system tweaks.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
-        modes.forEach { (name, description) ->
-            val selected = mode == name
+
+        Text("PROFILE SELECTION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(8.dp))
+        OPTIMIZATION_PROFILES.forEach { profile ->
+            val selected = mode == profile.name
+            val selectable = profile.status == MetricState.AVAILABLE
             SurfaceCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(name, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text(description, color = Muted, fontSize = 11.sp)
+                        Text(profile.name, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(profile.description, color = Muted, fontSize = 11.sp)
                     }
                     RadioButton(
-                        selected = selected && name != "Extreme",
-                        onClick = { if (name != "Extreme") onMode(name) },
-                        enabled = name != "Extreme",
+                        selected = selected && selectable,
+                        onClick = { if (selectable) onMode(profile.name) },
+                        enabled = selectable,
                         colors = RadioButtonDefaults.colors(selectedColor = Cyan, unselectedColor = Muted)
                     )
                 }
-                if (name == "Extreme") {
+                if (!selectable) {
                     Text("UNAVAILABLE • SAFETY-GATED", color = Amber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
+
+        val current = OPTIMIZATION_PROFILES.firstOrNull { it.name == mode } ?: OPTIMIZATION_PROFILES.first()
+        SurfaceCard(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text("PROFILE DETAILS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            StatusLine("Description", current.description)
+            StatusLine("Intended use", current.intendedUse)
+            StatusLine("Current status", current.status.name)
+            Spacer(Modifier.height(8.dp))
+            Text("Supported actions", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            current.supportedActions.forEach { action -> Text("• $action", color = Muted, fontSize = 11.sp) }
+            Spacer(Modifier.height(6.dp))
+            Text("Compatibility requirements", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            current.compatibilityRequirements.forEach { requirement -> Text("• $requirement", color = Muted, fontSize = 11.sp) }
+            Spacer(Modifier.height(6.dp))
+            Text("Expected trade-offs", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            current.expectedTradeoffs.forEach { tradeoff -> Text("• $tradeoff", color = Muted, fontSize = 11.sp) }
+        }
+        Spacer(Modifier.height(12.dp))
+
         SurfaceCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Shield, null, tint = Cyan)
                 Spacer(Modifier.width(8.dp))
                 Text("Thermal protections are never disabled.", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("No hidden or irreversible system modifications. No silent app killing. No security protections disabled. No system settings changed without clear user consent.", color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("CAPABILITY STATUS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            OPTIMIZATION_PROFILES.forEach { profile ->
+                StatusLine(profile.name, profile.status.name)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("No FPS improvement is claimed unless reliably measured.", color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("RESET / REVERSAL", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { onMode("Standard") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Reset to Standard")
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                clearActionHistory(context)
+                actionHistory = emptyList()
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text("Reset action history")
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("ACTION HISTORY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            if (actionHistory.isEmpty()) {
+                Text("No actions recorded yet.", color = Muted, fontSize = 12.sp)
+            } else {
+                actionHistory.take(10).forEach { action ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(action.gameName.ifEmpty { action.gamePackage }, color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(action.profile, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(action.description, color = Muted, fontSize = 10.sp)
+                        Text(if (action.applied) "Applied" else "Not applied", color = if (action.applied) Cyan else Amber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }

@@ -1,6 +1,6 @@
 # NEXOS — Enter the Game. Control the Experience.
 
-**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring Release · version 0.5.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization Release · version 0.6.0 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
@@ -53,6 +53,15 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 - Historical samples retained while monitoring for reliable metrics.
 - Battery-conscious update interval (2 seconds) while monitoring; no continuous background service.
 - Lifecycle-aware monitoring via composable effect; clear unavailable states.
+
+## Smart optimization engine features in 0.6.0
+
+- Profiles: Standard, Balanced, Performance, Extreme.
+- Each profile exposes description, intended use, supported actions, compatibility requirements, expected trade-offs and current status.
+- Capability classification per profile (AVAILABLE / LIMITED / UNSUPPORTED / PERMISSION REQUIRED).
+- Per-game profiles: assign a profile to each game; launch reads saved profile and records what was actually applied.
+- Action history with reset/reversal; reset to Standard; reset action history.
+- Safety: only reviewed, supported, reversible actions; no hidden or irreversible modifications; no silent app killing; no disabling security protections; no system changes without clear consent; no FPS claim without measurement; Extreme safety-gated.
 
 ## Game Library features in 0.2.0
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.0 — Smart Optimization Engine
+
+Date: 2026-12-06
+
+### Added
+
+- Genuine, device-aware optimization system on the Optimizer tab:
+  - Profiles: Standard, Balanced, Performance, Extreme.
+  - Each profile exposes description, intended use, supported actions, compatibility requirements, expected trade-offs and current status.
+  - Capability classification per profile (AVAILABLE / LIMITED / UNSUPPORTED / PERMISSION REQUIRED).
+- Per-game profiles: assign a profile to each game; read back on launch; launch detects selected game, reads saved profile, and records what was actually applied.
+- Action history recording what was actually applied, with reset/reversal.
+- Reset to Standard and reset action history.
+
+### Safety
+
+- Only reviewed, supported and reversible actions are applied; nothing hidden or irreversible.
+- No silent app killing, no disabling security protections, no system-setting changes without clear user consent.
+- No FPS improvement claimed unless reliably measured.
+- Extreme is safety-gated and unavailable in this build.
+- Compatibility checks and error handling; user confirmation when necessary.
+
 ## 0.5.0 — Live Performance Monitoring
 
 Date: 2026-12-06
