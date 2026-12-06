@@ -58,14 +58,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Navy = Color(0xFF070D1B)
-private val Panel = Color(0xFF101B31)
-private val Panel2 = Color(0xFF142440)
-private val Blue = Color(0xFF368BFF)
-private val Cyan = Color(0xFF55D9F2)
-private val Muted = Color(0xFF91A4C1)
-private val White = Color(0xFFF3F7FF)
+private val Navy = Color(0xFF070914)
+private val Panel = Color(0xFF111629)
+private val Panel2 = Color(0xFF1A2038)
+private val Blue = Color(0xFF5577FF)
+private val Cyan = Color(0xFF54E5E8)
+private val Muted = Color(0xFF9AA8C4)
+private val White = Color(0xFFF4F6FF)
 private val Amber = Color(0xFFFFC66D)
+private val Violet = Color(0xFF9B7BFF)
 
 private const val PREFS_NAME = "nexos_prefs"
 private const val KEY_MODE = "mode"
@@ -177,6 +178,12 @@ private fun NexosApp() {
     val revokeShizukuConsent: () -> Unit = { shizukuConsent = false }
     val refreshShizuku: () -> Unit = { shizukuRefreshKey += 1 }
 
+    var showLaunch by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(if (prefs.getBoolean(KEY_REDUCED_MOTION, false)) 650L else 1900L)
+        showLaunch = false
+    }
+
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Blue, secondary = Cyan, background = Navy,
@@ -184,6 +191,7 @@ private fun NexosApp() {
             onSurface = White
         )
     ) {
+        Box(Modifier.fillMaxSize().background(Navy)) {
         Scaffold(
             containerColor = Navy,
             bottomBar = {
@@ -215,7 +223,7 @@ private fun NexosApp() {
                 modifier = Modifier.padding(padding)
             ) { target ->
                 when (target) {
-                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession, shizukuState)
+                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession, shizukuState) { page = it }
                     Page.Library -> LibraryScreen(
                         library = library,
                         scanning = scanning,
@@ -268,6 +276,31 @@ private fun NexosApp() {
                     )
                 }
             }
+        }
+        if (showLaunch) NexosLaunchScreen()
+        }
+    }
+}
+
+@Composable
+private fun NexosLaunchScreen() {
+    var reveal by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { reveal = true }
+    val scale by animateFloatAsState(if (reveal) 1f else .72f, label = "nexos-logo-scale")
+    val alpha by animateFloatAsState(if (reveal) 1f else 0f, label = "nexos-logo-alpha")
+    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF20234B), Navy))), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(112.dp).clip(RoundedCornerShape(34.dp)).background(Brush.linearGradient(listOf(Cyan, Blue, Violet))).padding(3.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(31.dp)).background(Navy), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Bolt, contentDescription = null, tint = Cyan, modifier = Modifier.size((58 * scale).dp))
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("N E X O S", color = White.copy(alpha = alpha), fontSize = 27.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("CONTROL THE GAME. COMMAND THE DEVICE.", color = Cyan.copy(alpha = alpha), fontSize = 9.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.height(28.dp))
+            Text("2.0.0  •  BETA PREVIEW", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
         }
     }
 }
@@ -357,61 +390,90 @@ private fun HomeScreen(
     activeSession: GameSession?,
     startSession: (String, String) -> Unit,
     endSession: () -> Unit,
-    shizuku: ShizukuState
+    shizuku: ShizukuState,
+    onNavigate: (Page) -> Unit
 ) {
-    val context = LocalContext.current
     val stats = rememberDeviceStats()
+    val context = LocalContext.current
     ScreenColumn {
-        Header("Gaming intelligence system", "NEXOS") {
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Blue.copy(.18f)), Alignment.Center) {
-                Icon(Icons.Default.Bolt, null, tint = Cyan, modifier = Modifier.size(24.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NEXOS // GAMING SYSTEM", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                Text("Command center", color = White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                Text("${Build.MANUFACTURER} ${Build.MODEL}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Blue.copy(.35f), Cyan.copy(.12f)))), Alignment.Center) {
+                Icon(Icons.Default.Bolt, contentDescription = "Nexos", tint = Cyan, modifier = Modifier.size(27.dp))
             }
         }
         Spacer(Modifier.height(18.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("YOUR DEVICE", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                    Text("${Build.MANUFACTURER} ${Build.MODEL}", color = White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Android ${Build.VERSION.RELEASE}  •  API ${Build.VERSION.SDK_INT}", color = Muted, fontSize = 12.sp)
+                    Text("ACTIVE PROFILE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Text(mode.uppercase(), color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Text("Profile selection only — no hidden system tweaks", color = Muted, fontSize = 10.sp)
                 }
-                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Blue.copy(.16f)).padding(horizontal = 12.dp, vertical = 9.dp)) {
-                    Text(mode.uppercase(), color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
+                Icon(Icons.Default.Tune, null, tint = Cyan, modifier = Modifier.size(30.dp))
             }
-            Spacer(Modifier.height(15.dp))
-            Text("ENTER THE GAME. CONTROL THE EXPERIENCE.", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
-            Text("Device-aware tools. Honest metrics. No fake boosts.", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                HomeAction("Game library", Icons.Default.SportsEsports, Modifier.weight(1f)) { onNavigate(Page.Library) }
+                HomeAction("Performance", Icons.Default.ShowChart, Modifier.weight(1f)) { onNavigate(Page.Performance) }
+            }
         }
-        Spacer(Modifier.height(14.dp))
-        Text("LIVE DEVICE SNAPSHOT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(16.dp))
+        Text("DEVICE TELEMETRY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
         Spacer(Modifier.height(9.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             MetricTile("RAM USED", stats.ram, Icons.Default.Memory, Modifier.weight(1f))
             MetricTile("BATTERY", stats.battery, Icons.Default.BatteryStd, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(9.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             MetricTile("BATTERY TEMP", stats.temperature, Icons.Default.DeviceThermostat, Modifier.weight(1f))
             MetricTile("REFRESH RATE", stats.refresh, Icons.Default.DisplaySettings, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(15.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.VerifiedUser, null, tint = Cyan)
-                Spacer(Modifier.width(9.dp))
-                Text("CAPABILITY STATUS", color = White, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Default.Shield, null, tint = Cyan)
+                Spacer(Modifier.width(8.dp))
+                Text("SYSTEM CAPABILITIES", color = White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("LIVE STATUS", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             StatusLine("System memory", "System reported")
             StatusLine("Battery temperature", stats.temperature)
             StatusLine("GPU utilization / exact FPS", "Unavailable via universal public API")
-            StatusLine("Shizuku privileged controls", if (shizuku.available) "Available with user consent" else "Unavailable")
+            StatusLine("Shizuku", if (shizuku.available) "Detected — consent required for actions" else "Not connected")
+            Spacer(Modifier.height(8.dp))
+            Text("Nexos never invents FPS or promises performance gains it cannot measure.", color = Muted, fontSize = 10.sp)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(15.dp))
         SessionsSection(sessions, activeSession, endSession)
         Spacer(Modifier.height(12.dp))
-        Text("Nexos is running in Standard mode. Privileged changes are not applied in this build.", color = Muted, fontSize = 11.sp)
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("BETA PREVIEW  •  2.0.0-beta.2", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Spacer(Modifier.height(5.dp))
+            Text("The command center is being rebuilt in stages. Some advanced controls remain limited by Android permissions and device support.", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun HomeAction(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(15.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF26365C), Color(0xFF17233D))))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 13.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = null, tint = Cyan, modifier = Modifier.size(23.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -1803,7 +1865,17 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: Shiz
         Spacer(Modifier.height(12.dp))
         UpdateCenter()
         Spacer(Modifier.height(12.dp))
-        Text("Nexos 1.0.0 • build", color = Muted, fontSize = 11.sp)
+        Text("NEXOS 2.0.0-beta.1 • BUILD 11", color = Muted, fontSize = 11.sp)
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("BETA CHANNEL", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Spacer(Modifier.weight(1f))
+                Text("PREVIEW", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(7.dp))
+            Text("You are using the Nexos 2.0 beta preview.", color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("In-app beta delivery is being prepared. Updates are not available until a verified release feed is configured. Stable 1.0.0 remains a separate release line.", color = Muted, fontSize = 11.sp)
+        }
     }
 }
 
