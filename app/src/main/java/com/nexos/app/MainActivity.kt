@@ -1483,11 +1483,7 @@ private fun OptimizerScreen(mode: String, onMode: (String) -> Unit) {
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("SAFETY GUARANTEES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(7.dp))
-            Text("• Thermal protections are never disabled.
-• No hidden system modifications or silent app killing.
-• No arbitrary Shizuku commands are executed.
-• No FPS gain is claimed without reliable measurement.
-• Recommendations are local and informational.", color = Muted, fontSize = 11.sp)
+            Text("• Thermal protections are never disabled.\n• No hidden system modifications or silent app killing.\n• No arbitrary Shizuku commands are executed.\n• No FPS gain is claimed without reliable measurement.\n• Recommendations are local and informational.", color = Muted, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
             Button(onClick = { onMode("Standard") }, modifier = Modifier.fillMaxWidth()) { Text("Reset saved profile to Standard") }
         }
