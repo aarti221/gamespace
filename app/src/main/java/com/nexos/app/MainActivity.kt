@@ -2357,6 +2357,7 @@ private fun AnalyticsScreen(sessions: List<GameSession>, activeSession: GameSess
     val recent = remember(allSessions) { allSessions.sortedByDescending { it.startedAt }.take(6) }
     val batteryTracked = completed.mapNotNull { session -> GamingAnalytics.batteryDelta(session)?.let { session to it } }
     val thermalTracked = completed.count { it.startThermalStatus != null && it.endThermalStatus != null && it.startThermalStatus != it.endThermalStatus }
+    val thermalHistory = completed.filter { it.startThermalStatus != null && it.endThermalStatus != null && it.startThermalStatus != it.endThermalStatus }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
