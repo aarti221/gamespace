@@ -1,8 +1,17 @@
 # NEXOS — Enter the Game. Control the Experience.
 
-**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 1.0.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 2.0.0-beta.3 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
+
+## Game Control Center (2.0.0-beta.3)
+
+Tap a game in the Library to open its control center: per-game profile (saved preference, nothing applied to Android), session tracking, display info and shortcuts, gaming tools, permission/capability status.
+
+- **Permissions:** none new. Optional: overlay and notifications (floating overlay), Shizuku (optional, status only).
+- **New dependency:** `dev.rikka.shizuku:api` and `provider` 13.1.5 (official Shizuku client). Test-only: JUnit, org.json.
+- **Known limitations:** games launched outside NEXOS are not tracked; no privileged operations; no FPS/GPU data; "Remove from library" lasts only until the next library scan (pre-existing).
+- **Testing status:** see TEST_REPORT.md. Not compiled or run in the authoring environment.
 
 ## Included and functional in this release
 

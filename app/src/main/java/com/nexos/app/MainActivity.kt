@@ -12,6 +12,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.widget.Toast
 import android.util.DisplayMetrics
 import android.view.Display
 import androidx.activity.ComponentActivity
@@ -58,20 +59,20 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Navy = Color(0xFF070D1B)
-private val Panel = Color(0xFF101B31)
-private val Panel2 = Color(0xFF142440)
-private val Blue = Color(0xFF368BFF)
-private val Cyan = Color(0xFF55D9F2)
-private val Muted = Color(0xFF91A4C1)
-private val White = Color(0xFFF3F7FF)
-private val Amber = Color(0xFFFFC66D)
+internal val Navy = Color(0xFF070D1B)
+internal val Panel = Color(0xFF101B31)
+internal val Panel2 = Color(0xFF142440)
+internal val Blue = Color(0xFF368BFF)
+internal val Cyan = Color(0xFF55D9F2)
+internal val Muted = Color(0xFF91A4C1)
+internal val White = Color(0xFFF3F7FF)
+internal val Amber = Color(0xFFFFC66D)
 
-private const val PREFS_NAME = "nexos_prefs"
-private const val KEY_MODE = "mode"
+internal const val PREFS_NAME = "nexos_prefs"
+internal const val KEY_MODE = "mode"
 private const val KEY_LIBRARY = "library"
 private const val KEY_HAPTICS = "haptics"
-private const val KEY_REDUCED_MOTION = "reduced_motion"
+internal const val KEY_REDUCED_MOTION = "reduced_motion"
 private const val KEY_SESSIONS = "nexos_sessions"
 private const val KEY_SHIZUKU_CONSENT = "shizuku_consent"
 private const val KEY_GAME_PROFILES = "nexos_game_profiles"
@@ -94,13 +95,13 @@ private enum class Page(val label: String, val icon: ImageVector) {
     Dashboard("Dashboard", Icons.Default.Bolt)
 }
 
-private data class GameItem(
+internal data class GameItem(
     val name: String,
     val packageName: String,
     val icon: android.graphics.drawable.Drawable? = null
 )
 
-private data class GameEntry(
+internal data class GameEntry(
     val packageName: String,
     val name: String,
     val addedAt: Long,
@@ -109,18 +110,12 @@ private data class GameEntry(
     val removed: Boolean
 )
 
-private data class GameSession(
-    val packageName: String,
-    val gameName: String,
-    val startedAt: Long,
-    val endedAt: Long?
-)
-
 @Composable
 private fun NexosApp() {
     var page by remember { mutableStateOf(Page.Home) }
     var mode by remember { mutableStateOf("Balanced") }
     var selectedGame by remember { mutableStateOf<GameItem?>(null) }
+    var dashboardGame by remember { mutableStateOf<GameItem?>(null) }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var library by remember { mutableStateOf<List<GameEntry>>(loadEntries(context)) }
@@ -128,7 +123,7 @@ private fun NexosApp() {
     var refreshKey by remember { mutableStateOf(0) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var sessions by remember { mutableStateOf<List<GameSession>>(loadSessions(context)) }
-    var activeSession by remember { mutableStateOf<GameSession?>(loadSessions(context).firstOrNull { it.endedAt == null }) }
+    val activeSession: GameSession? = SessionTracker.active(sessions)
     var shizukuConsent by remember { mutableStateOf(prefs.getBoolean(KEY_SHIZUKU_CONSENT, false)) }
     var shizukuState by remember { mutableStateOf(ShizukuManager(context).refresh(prefs.getBoolean(KEY_SHIZUKU_CONSENT, false))) }
     var shizukuRefreshKey by remember { mutableStateOf(0) }
@@ -138,7 +133,7 @@ private fun NexosApp() {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_LIBRARY, serializeLibrary(library)).apply()
     }
     LaunchedEffect(sessions) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_SESSIONS, serializeSessions(sessions)).apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_SESSIONS, SessionTracker.serialize(sessions)).apply()
     }
     LaunchedEffect(shizukuConsent) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHIZUKU_CONSENT, shizukuConsent).apply()
@@ -158,24 +153,60 @@ private fun NexosApp() {
         scanning = false
     }
 
-    BackHandler(enabled = selectedGame != null) { selectedGame = null }
+    DisposableEffect(Unit) {
+        val unregister = ShizukuManager(context).registerListeners { shizukuRefreshKey += 1 }
+        onDispose { unregister() }
+    }
+
+    BackHandler(enabled = page == Page.Library && selectedGame != null) { selectedGame = null }
 
     val startSession: (String, String) -> Unit = { packageName, gameName ->
-        val session = GameSession(packageName, gameName, System.currentTimeMillis(), null)
-        activeSession = session
-        sessions = listOf(session) + sessions
+        when (val result = SessionTracker.start(sessions, packageName, gameName, System.currentTimeMillis())) {
+            is StartResult.Started -> {
+                sessions = result.sessions
+            }
+            is StartResult.AlreadyActive ->
+                Toast.makeText(context, "A session for ${result.active.gameName} is already active. End it first.", Toast.LENGTH_SHORT).show()
+            StartResult.InvalidPackage ->
+                Toast.makeText(context, "Cannot start a session: invalid package name.", Toast.LENGTH_SHORT).show()
+        }
     }
     val endSession: () -> Unit = {
-        val current = activeSession
-        if (current != null) {
-            activeSession = null
-            sessions = sessions.map { if (it.startedAt == current.startedAt && it.packageName == current.packageName) it.copy(endedAt = System.currentTimeMillis()) else it }
+        sessions = SessionTracker.end(sessions, System.currentTimeMillis())
+    }
+    val launchGame: (String) -> Unit = { packageName ->
+        val name = library.firstOrNull { it.packageName == packageName }?.name ?: packageName
+        if (launchApp(context, packageName)) {
+            val profile = GameSettingsStore(PrefsKeyValueStore(prefs)) { GameProfile.fromLegacy(prefs.getString(KEY_MODE, null)) }.get(packageName)
+            recordAction(
+                context,
+                OptimizationAction(
+                    id = System.currentTimeMillis(),
+                    timestamp = System.currentTimeMillis(),
+                    gamePackage = packageName,
+                    gameName = name,
+                    profile = profile.profile.label,
+                    description = "Launched $name through NEXOS; saved profile '${profile.profile.label}'; no system changes applied.",
+                    applied = false
+                )
+            )
+            if (profile.autoTrackSessions && SessionTracker.active(sessions) == null) {
+                startSession(packageName, name)
+            }
+        } else {
+            Toast.makeText(context, "Cannot launch $name: it is not installed or has no launcher activity.", Toast.LENGTH_LONG).show()
         }
     }
 
     val grantShizukuConsent: () -> Unit = { shizukuConsent = true }
     val revokeShizukuConsent: () -> Unit = { shizukuConsent = false }
     val refreshShizuku: () -> Unit = { shizukuRefreshKey += 1 }
+    val requestShizukuPermission: () -> Unit = {
+        if (!ShizukuManager(context).requestPermission()) {
+            Toast.makeText(context, "Could not request Shizuku permission. Make sure the Shizuku service is running.", Toast.LENGTH_LONG).show()
+        }
+        shizukuRefreshKey += 1
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -196,7 +227,8 @@ private fun NexosApp() {
                             selected = page == item,
                             onClick = { page = item },
                             icon = { Icon(item.icon, contentDescription = item.label) },
-                            label = { Text(item.label, fontSize = 10.sp) },
+                            label = { Text(item.label, fontSize = 10.sp, maxLines = 1) },
+                            alwaysShowLabel = false,
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Cyan,
                                 selectedTextColor = Cyan,
@@ -220,11 +252,15 @@ private fun NexosApp() {
                         library = library,
                         scanning = scanning,
                         error = scanError,
+                        sessions = sessions,
+                        shizuku = shizukuState,
                         selectedGame = selectedGame,
+                        onOpenMonitor = { page = Page.Performance },
+                        onOpenShizuku = { page = Page.Shizuku },
                         onRefresh = { refreshKey += 1 },
                         onGameClick = { game -> selectedGame = game },
                         onBackFromDetails = { selectedGame = null },
-                        onLaunch = { packageName -> launchApp(context, packageName) },
+                        onLaunch = launchGame,
                         onToggleFavorite = { packageName ->
                             library = library.map { if (it.packageName == packageName) it.copy(favorite = !it.favorite) else it }
                         },
@@ -246,15 +282,19 @@ private fun NexosApp() {
                         mode = next
                         prefs.edit().putString(KEY_MODE, next).apply()
                     }
-                    Page.Shizuku -> ShizukuScreen(shizukuState, grantShizukuConsent, revokeShizukuConsent, refreshShizuku)
+                    Page.Shizuku -> ShizukuScreen(shizukuState, grantShizukuConsent, revokeShizukuConsent, refreshShizuku, requestShizukuPermission)
                     Page.Dashboard -> DashboardScreen(
                         library = library,
-                        selectedGame = selectedGame,
+                        selectedGame = dashboardGame,
                         mode = mode,
                         shizuku = shizukuState,
                         activeSession = activeSession,
-                        onSelectGame = { game -> selectedGame = game },
-                        onLaunch = { packageName -> launchApp(context, packageName) },
+                        onSelectGame = { game -> dashboardGame = game },
+                        onOpenControlCenter = { game ->
+                            selectedGame = game
+                            page = Page.Library
+                        },
+                        onLaunch = launchGame,
                         onMode = { next ->
                             mode = next
                             prefs.edit().putString(KEY_MODE, next).apply()
@@ -313,10 +353,9 @@ private fun SessionsSection(
     endSession: () -> Unit
 ) {
     val now = System.currentTimeMillis()
-    val activeElapsedMs = activeSession?.let { (now - it.startedAt).coerceAtLeast(0L) } ?: 0L
-    val endedMs = sessions.sumOf { s -> (s.endedAt ?: 0L) - s.startedAt }.let { if (it > 0) it else 0L }
-    val totalMs = endedMs + activeElapsedMs
-    val recentSessions = sessions.sortedByDescending { it.startedAt }.take(5)
+    val activeElapsedMs = activeSession?.durationMs(now) ?: 0L
+    val totalMs = SessionTracker.totalMs(sessions, now)
+    val recentSessions = SessionTracker.recent(sessions, 5)
 
     Spacer(Modifier.height(14.dp))
     SurfaceCard(Modifier.fillMaxWidth()) {
@@ -341,7 +380,7 @@ private fun SessionsSection(
                         Text(s.gameName, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s.packageName, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(formatDuration((s.endedAt ?: s.startedAt) - s.startedAt), color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(formatDuration(s.durationMs(now)), color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -415,9 +454,9 @@ private fun HomeScreen(
     }
 }
 
-private data class DeviceStats(val ram: String, val battery: String, val temperature: String, val refresh: String)
+internal data class DeviceStats(val ram: String, val battery: String, val temperature: String, val refresh: String)
 
-private enum class MetricState { AVAILABLE, LIMITED, UNSUPPORTED, PERMISSION_REQUIRED }
+internal enum class MetricState { AVAILABLE, LIMITED, UNSUPPORTED, PERMISSION_REQUIRED }
 
 private data class MetricInfo(
     val key: String,
@@ -461,28 +500,60 @@ private fun ShizukuScreen(
     shizuku: ShizukuState,
     onGrantConsent: () -> Unit,
     onRevokeConsent: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onRequestPermission: () -> Unit
 ) {
+    val context = LocalContext.current
     ScreenColumn {
         Header("Optional capability", "Shizuku")
         Spacer(Modifier.height(14.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("CONNECTION STATE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                shizuku.status.label,
+                color = when (shizuku.status) {
+                    ShizukuStatus.CONNECTED -> Cyan
+                    ShizukuStatus.ERROR, ShizukuStatus.PERMISSION_DENIED, ShizukuStatus.UNSUPPORTED_VERSION -> Amber
+                    else -> White
+                },
+                fontSize = 18.sp, fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(shizuku.guidance, color = Muted, fontSize = 12.sp)
+            if (shizuku.errorMessage != null) {
+                Spacer(Modifier.height(6.dp))
+                Text("Error: ${shizuku.errorMessage}", color = Amber, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("SHIZUKU STATUS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
             StatusLine("Shizuku installed", if (shizuku.installed) "Yes" else "No")
             StatusLine("Service running", if (shizuku.serviceRunning) "Yes" else "No")
-            StatusLine("User consent", if (shizuku.consentGranted) "Granted" else "Not granted")
+            StatusLine("Shizuku permission", if (shizuku.permissionGranted) "Granted" else "Not granted")
+            StatusLine("NEXOS consent", if (shizuku.consentGranted) "Granted" else "Not granted")
             StatusLine("Connection verified", if (shizuku.connected) "Yes" else "No")
+            StatusLine("Server version", shizuku.serverVersion?.toString() ?: "Unknown")
         }
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("SUPPORTED CAPABILITIES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Text("CAPABILITIES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
             shizuku.capabilities.forEach { capability ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Shield, null, tint = Cyan, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(capability, color = White, fontSize = 12.sp)
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Shield, null, tint = Cyan, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(capability.name, color = White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(
+                            capability.status.name,
+                            color = if (capability.status == OperationStatus.AVAILABLE) Cyan else Muted,
+                            fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+                        )
+                    }
+                    Text(capability.note, color = Muted, fontSize = 10.sp)
                 }
             }
         }
@@ -501,18 +572,37 @@ private fun ShizukuScreen(
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("HOW SHIZUKU WORKS IN NEXOS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
-            Text("Shizuku is an optional, user-installed capability that runs selected operations with elevated identity. Nexos does not silently execute privileged commands; every advanced operation requires explicit user consent and an allowlist review.", color = Muted, fontSize = 11.sp)
+            Text("Shizuku is an optional, user-installed service. NEXOS uses its official client API only to read connection and permission state. No privileged operation is executed in this build; anything that would need one is shown as UNSUPPORTED instead of reporting success. NEXOS never disables thermal protection and never runs arbitrary commands.", color = Muted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(14.dp))
-        if (shizuku.installed && shizuku.serviceRunning && !shizuku.consentGranted) {
+        if (shizuku.canRequestPermission) {
+            Button(onClick = onRequestPermission, modifier = Modifier.fillMaxWidth()) {
+                Text("Request Shizuku permission")
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (shizuku.installed && shizuku.serviceRunning && shizuku.permissionGranted && !shizuku.consentGranted) {
             Button(onClick = onGrantConsent, modifier = Modifier.fillMaxWidth()) {
                 Text("Enable advanced controls")
             }
+            Spacer(Modifier.height(8.dp))
         }
         if (shizuku.consentGranted) {
             Button(onClick = onRevokeConsent, modifier = Modifier.fillMaxWidth()) {
                 Text("Revoke consent")
             }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (shizuku.installed) {
+            Button(onClick = {
+                val launch = context.packageManager.getLaunchIntentForPackage(ShizukuManager.SHIZUKU_PACKAGE)
+                if (launch == null || !GameDeviceInfo.startSafely(context, launch)) {
+                    Toast.makeText(context, "Could not open the Shizuku app.", Toast.LENGTH_SHORT).show()
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text("Open Shizuku app")
+            }
+            Spacer(Modifier.height(8.dp))
         }
         Button(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
             Text("Check status")
@@ -523,7 +613,7 @@ private fun ShizukuScreen(
 }
 
 @Composable
-private fun rememberDeviceStats(): DeviceStats {
+internal fun rememberDeviceStats(): DeviceStats {
     val context = LocalContext.current
     var stats by remember { mutableStateOf(readStats(context)) }
     LaunchedEffect(Unit) {
@@ -563,7 +653,7 @@ private fun MetricTile(title: String, value: String, icon: ImageVector, modifier
 }
 
 @Composable
-private fun StatusLine(label: String, value: String) {
+internal fun StatusLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = White, fontSize = 12.sp, modifier = Modifier.weight(1f))
         Text(value, color = Muted, fontSize = 10.sp)
@@ -571,7 +661,7 @@ private fun StatusLine(label: String, value: String) {
 }
 
 @Composable
-private fun FilterPill(
+internal fun FilterPill(
     selected: Boolean,
     label: String,
     onClick: () -> Unit,
@@ -599,7 +689,11 @@ private fun LibraryScreen(
     library: List<GameEntry>,
     scanning: Boolean,
     error: String?,
+    sessions: List<GameSession>,
+    shizuku: ShizukuState,
     selectedGame: GameItem?,
+    onOpenMonitor: () -> Unit,
+    onOpenShizuku: () -> Unit,
     onRefresh: () -> Unit,
     onGameClick: (GameItem) -> Unit,
     onBackFromDetails: () -> Unit,
@@ -630,16 +724,21 @@ private fun LibraryScreen(
 
     val currentGame = selectedGame
     if (currentGame != null) {
-        GameDetailsScreen(
-            game = currentGame,
-            entry = library.firstOrNull { it.packageName == currentGame.packageName },
+        val currentEntry = library.firstOrNull { it.packageName == currentGame.packageName }
+        GameControlCenterScreen(
+            packageName = currentGame.packageName,
+            gameName = currentEntry?.name ?: currentGame.name,
+            entry = currentEntry,
+            sessions = sessions,
+            shizuku = shizuku,
             onBack = onBackFromDetails,
             onLaunch = onLaunch,
-            onToggleFavorite = onToggleFavorite,
-            onToggleGame = onToggleGame,
-            onRemove = onRemove,
             onStartSession = onStartSession,
-            onEndSession = onEndSession
+            onEndSession = onEndSession,
+            onToggleFavorite = onToggleFavorite,
+            onRemove = onRemove,
+            onOpenMonitor = onOpenMonitor,
+            onOpenShizuku = onOpenShizuku
         )
     } else {
         val trackedCount = library.count { entry -> !entry.removed }
@@ -745,106 +844,12 @@ private fun LibraryRow(
     }
 }
 
-@Composable
-private fun GameDetailsScreen(
-    game: GameItem,
-    entry: GameEntry?,
-    onBack: () -> Unit,
-    onLaunch: (String) -> Unit,
-    onToggleFavorite: (String) -> Unit,
-    onToggleGame: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onStartSession: (String, String) -> Unit,
-    onEndSession: () -> Unit
-) {
-    val context = LocalContext.current
-    var gameProfile by remember { mutableStateOf(loadGameProfile(context, game.packageName)) }
-    ScreenColumn {
-        Header("Game details", game.name) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = White) }
-        }
-        Spacer(Modifier.height(20.dp))
-        Box(Modifier.size(96.dp).clip(RoundedCornerShape(26.dp)).background(Panel2), Alignment.Center) {
-            Text(game.name.take(1).uppercase(), color = Cyan, fontWeight = FontWeight.Bold, fontSize = 36.sp)
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(game.name, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(4.dp))
-        Text(game.packageName, color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(18.dp))
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("LIBRARY ENTRY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(8.dp))
-            StatusLine("Status", "Installed and launchable")
-            StatusLine("Added", formatDate(entry?.addedAt ?: 0L))
-            StatusLine("Classification", if (entry?.isGame == true) "User classified as game" else "Not classified")
-            StatusLine("Favorite", if (entry?.favorite == true) "Yes" else "No")
-        }
-        Spacer(Modifier.height(12.dp))
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("PER-GAME PROFILE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(8.dp))
-            StatusLine("Assigned profile", gameProfile)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OPTIMIZATION_PROFILES.forEach { profile ->
-                    val selectable = profile.status == MetricState.AVAILABLE
-                    FilterPill(
-                        selected = gameProfile == profile.name,
-                        label = profile.name,
-                        onClick = {
-                            if (selectable) {
-                                setGameProfile(context, game.packageName, profile.name)
-                                gameProfile = profile.name
-                            }
-                        }
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            val profileInfo = OPTIMIZATION_PROFILES.firstOrNull { it.name == gameProfile } ?: OPTIMIZATION_PROFILES.first()
-            Text(profileInfo.description, color = Muted, fontSize = 11.sp)
-        }
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = {
-            val profile = loadGameProfile(context, game.packageName)
-            recordAction(
-                context,
-                OptimizationAction(
-                    id = System.currentTimeMillis(),
-                    timestamp = System.currentTimeMillis(),
-                    gamePackage = game.packageName,
-                    gameName = game.name,
-                    profile = profile,
-                    description = "Launched ${game.name}; read saved profile '$profile'; no system changes applied.",
-                    applied = true
-                )
-            )
-            onLaunch(game.packageName)
-        }, modifier = Modifier.fillMaxWidth()) {
-            Text("Launch ${game.name}")
-        }
-        Spacer(Modifier.height(10.dp))
-        Button(onClick = { onStartSession(game.packageName, game.name) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Start session")
-        }
-        Spacer(Modifier.height(10.dp))
-        TextButton(onClick = { onEndSession() }) {
-            Text("End session", color = Amber)
-        }
-        Spacer(Modifier.height(10.dp))
-        TextButton(onClick = { onRemove(game.packageName) }) {
-            Text("Remove from library", color = Amber)
-        }
-    }
-}
-
-private fun formatDate(timestamp: Long): String {
+internal fun formatDate(timestamp: Long): String {
     if (timestamp <= 0L) return "Unknown"
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestamp))
 }
 
-private fun formatDuration(ms: Long): String {
+internal fun formatDuration(ms: Long): String {
     val totalSec = (ms / 1000L).toInt()
     val hours = totalSec / 3600
     val minutes = (totalSec % 3600) / 60
@@ -966,40 +971,8 @@ private fun reconcileLibrary(discovered: List<GameItem>, entries: List<GameEntry
     return result
 }
 
-private fun loadSessions(context: Context): List<GameSession> {
-    val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_SESSIONS, null) ?: return emptyList()
-    return try {
-        val array = JSONArray(json)
-        val result = mutableListOf<GameSession>()
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            result.add(
-                GameSession(
-                    packageName = obj.optString("p"),
-                    gameName = obj.optString("n"),
-                    startedAt = obj.optLong("a", 0L),
-                    endedAt = obj.optLong("e", 0L).takeIf { it > 0L }
-                )
-            )
-        }
-        result
-    } catch (e: Exception) {
-        emptyList()
-    }
-}
-
-private fun serializeSessions(sessions: List<GameSession>): String {
-    val array = JSONArray()
-    for (s in sessions) {
-        val obj = JSONObject()
-        obj.put("p", s.packageName)
-        obj.put("n", s.gameName)
-        obj.put("a", s.startedAt)
-        obj.put("e", s.endedAt ?: 0L)
-        array.put(obj)
-    }
-    return array.toString()
-}
+private fun loadSessions(context: Context): List<GameSession> =
+    SessionTracker.parse(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_SESSIONS, null))
 
 private fun scanLaunchableApps(context: Context): List<GameItem> {
     val pm = context.packageManager
@@ -1017,11 +990,16 @@ private fun scanLaunchableApps(context: Context): List<GameItem> {
     }.distinctBy { it.packageName }.sortedBy { it.name.lowercase(Locale.getDefault()) }
 }
 
-private fun launchApp(context: Context, packageName: String) {
-    val intent = context.packageManager.getLaunchIntentForPackage(packageName)
-    if (intent != null) {
+/** Returns true only if the launch intent was found and Android accepted it. Never throws. */
+private fun launchApp(context: Context, packageName: String): Boolean {
+    if (!PackageNames.isValid(packageName)) return false
+    return try {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
+        true
+    } catch (e: Exception) {
+        false
     }
 }
 
@@ -1441,6 +1419,7 @@ private fun DashboardScreen(
     shizuku: ShizukuState,
     activeSession: GameSession?,
     onSelectGame: (GameItem) -> Unit,
+    onOpenControlCenter: (GameItem) -> Unit,
     onLaunch: (String) -> Unit,
     onMode: (String) -> Unit,
     onStartSession: (String, String) -> Unit,
@@ -1473,7 +1452,7 @@ private fun DashboardScreen(
                     DashboardLeftPanel(library, selectedGame, onSelectGame, onToggleFavorite, onNavigate)
                 }
                 Box(Modifier.weight(1.4f)) {
-                    DashboardCenterPanel(context, selectedGame, mode, activeSession, onLaunch, onMode, onStartSession, onEndSession)
+                    DashboardCenterPanel(context, selectedGame, mode, activeSession, onLaunch, onMode, onStartSession, onEndSession, onOpenControlCenter)
                 }
                 Box(Modifier.weight(1f)) {
                     DashboardRightPanel(context, stats, thermal, shizuku)
@@ -1484,7 +1463,7 @@ private fun DashboardScreen(
         } else {
             DashboardLeftPanel(library, selectedGame, onSelectGame, onToggleFavorite, onNavigate)
             Spacer(Modifier.height(12.dp))
-            DashboardCenterPanel(context, selectedGame, mode, activeSession, onLaunch, onMode, onStartSession, onEndSession)
+            DashboardCenterPanel(context, selectedGame, mode, activeSession, onLaunch, onMode, onStartSession, onEndSession, onOpenControlCenter)
             Spacer(Modifier.height(12.dp))
             DashboardRightPanel(context, stats, thermal, shizuku)
             Spacer(Modifier.height(12.dp))
@@ -1586,7 +1565,8 @@ private fun DashboardCenterPanel(
     onLaunch: (String) -> Unit,
     onMode: (String) -> Unit,
     onStartSession: (String, String) -> Unit,
-    onEndSession: () -> Unit
+    onEndSession: () -> Unit,
+    onOpenControlCenter: (GameItem) -> Unit
 ) {
     SurfaceCard(Modifier.fillMaxWidth()) {
         Text("SELECTED GAME", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
@@ -1608,6 +1588,10 @@ private fun DashboardCenterPanel(
             Spacer(Modifier.height(12.dp))
             Button(onClick = { onLaunch(selectedGame.packageName) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Launch ${selectedGame.name}")
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { onOpenControlCenter(selectedGame) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Open Game Control Center")
             }
             Spacer(Modifier.height(10.dp))
 
@@ -1767,6 +1751,8 @@ private fun DashboardBottomArea(
 
 @Composable
 private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: ShizukuState, onModeChange: (String) -> Unit) {
+    val settingsContext = LocalContext.current
+    val versionLabel = remember { UpdateManager(settingsContext).let { "NEXOS ${it.currentVersionName()} • build ${it.currentVersionCode()}" } }
     var haptics by remember { mutableStateOf(prefs.getBoolean(KEY_HAPTICS, true)) }
     var reducedMotion by remember { mutableStateOf(prefs.getBoolean(KEY_REDUCED_MOTION, false)) }
     ScreenColumn {
@@ -1793,7 +1779,7 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: Shiz
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("INTEGRATIONS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-            StatusLine("Shizuku", if (shizuku.installed) "Installed · consent required" else "Not installed")
+            StatusLine("Shizuku", shizuku.status.label)
             StatusLine("Floating overlay", "Optional · see below")
             StatusLine("Signed update manager", "Implemented · no server configured")
             StatusLine("Session history", "Integrated · local persistence")
@@ -1803,7 +1789,7 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: Shiz
         Spacer(Modifier.height(12.dp))
         UpdateCenter()
         Spacer(Modifier.height(12.dp))
-        Text("Nexos 1.0.0 • build", color = Muted, fontSize = 11.sp)
+        Text(versionLabel, color = Muted, fontSize = 11.sp)
     }
 }
 

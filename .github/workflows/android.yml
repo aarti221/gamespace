@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,20 +24,36 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Caches Gradle dependencies, wrapper distribution and build cache between runs.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Clean
-        run: gradle clean
+      # The pinned wrapper (Gradle 8.9) is what AGP 8.7.3 expects; the runner's own `gradle` may differ.
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Show toolchain
+        run: |
+          java -version
+          ./gradlew --version
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+
+      - name: Run unit tests (profile storage, session tracking)
+        run: ./gradlew --stacktrace testDebugUnitTest
 
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: ./gradlew --stacktrace assembleDebug
 
-      - name: Build release APK
-        run: gradle assembleRelease
+      - name: Release compilation check (unsigned)
+        run: ./gradlew --stacktrace assembleRelease
 
-      - name: Run available unit tests
-        run: gradle test
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nexos-unit-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -82,7 +99,8 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nexos-release.jks"
             export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/nexos-release.jks"
           fi
-          gradle assembleRelease
+          chmod +x ./gradlew
+          ./gradlew --stacktrace assembleRelease
 
       - name: Package versioned release + checksum
         run: |

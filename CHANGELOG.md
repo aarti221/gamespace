@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.0.0-beta.3 — Advanced Game Control Center
+
+Version name `2.0.0-beta.3`, version code `13`. Built on the uploaded source, which was **1.0.0 (code 10)**, not beta.2.
+
+### Added
+- **Game Control Center** (opens when a game is selected in the Library): icon, name, package, installed-app info, Launch, per-game profile, session tracking, display info, gaming tools, permission/capability status, Shizuku status. Landscape/wide two-column layout, reduced-motion support.
+- **Per-game profiles** Balanced / Performance / Battery Saver / Custom, stored per package (`nexos_game_settings_v1`), restored on reopen. 1.0.0 values are migrated. Profiles are SAVED PREFERENCES plus guidance; the UI states that nothing is applied to Android.
+- **Session tracking:** one active session at a time, persisted across restarts, auto-start on launch through NEXOS (per-game toggle), history, per-game and total time.
+- **Gaming tools:** open game, start/stop session, performance monitor, device temperature, RAM info, profile settings (scroll), Android settings shortcuts, Shizuku status.
+- **Display:** refresh-rate info and supported modes, brightness and timeout readouts, shortcuts to Android Display settings. Nothing is changed silently.
+- Unit tests for profile storage and session tracking.
+
+### Fixed
+- Session total ignored ended time while a session was active.
+- Starting a session while another was active created duplicate open sessions (older duplicates are repaired on load).
+- Shizuku detection used a wrong package id (`com.shizuku`); now `moe.shizuku.privileged.api`, with real binder/permission checks via the official API.
+- Launching an uninstalled or invalid package failed silently; now reported.
+- Dashboard selection no longer hijacks the Library or the Back button.
+- Bottom navigation shows labels only for the selected item (7 tabs on small screens).
+- CI uses the pinned Gradle wrapper, runs unit tests, uploads test reports.
+
+### Limited / not implemented
+- Games launched outside NEXOS are not detected (would need Usage Access).
+- No privileged operations: Shizuku-dependent tuning is reported UNSUPPORTED.
+- No FPS/GPU telemetry.
+
 ## 1.0.0 — Final Integration and Release
 
 Date: 2026-12-06
