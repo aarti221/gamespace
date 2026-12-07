@@ -29,6 +29,7 @@ class OverlayService : Service() {
     private var profileView: TextView? = null
     private var monitoringView: TextView? = null
     private var monitoringButton: TextView? = null
+    private var sessionView: TextView? = null
     private var expanded = false
     private var monitoring = true
     private var startedForeground = false
@@ -85,10 +86,11 @@ class OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.END
             x = 16
-            y = 48
+            y = 72
         }
 
         try {
+            rootView?.setOnTouchListener(DragTouchListener(layoutParams))
             windowManager?.addView(rootView, layoutParams)
         } catch (e: Exception) {
             stopSelf()
@@ -128,11 +130,12 @@ class OverlayService : Service() {
         }
         panel = panelView
 
-        timerView = makeLine("Session", "0:00")
-        batteryView = makeLine("Battery", "--")
-        thermalView = makeLine("Thermal", "--")
-        profileView = makeLine("Profile", "Balanced")
-        monitoringView = makeLine("Monitoring", "on")
+        timerView = makeLine("SESSION", "0:00")
+        sessionView = timerView
+        batteryView = makeLine("BATTERY", "--")
+        thermalView = makeLine("THERMAL", "--")
+        profileView = makeLine("PROFILE", "Balanced")
+        monitoringView = makeLine("TELEMETRY", "ON")
 
         panelView.addView(timerView)
         panelView.addView(batteryView)
@@ -159,6 +162,23 @@ class OverlayService : Service() {
             }
         }
         panelView.addView(monitoringButton)
+
+        val displayButton = TextView(this).apply {
+            text = "Open display settings"
+            setTextColor(0xFFB7A5FF.toInt())
+            textSize = 11f
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            isClickable = true
+            setOnClickListener {
+                try {
+                    val settingsIntent = Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(settingsIntent)
+                } catch (_: Exception) { }
+            }
+        }
+        panelView.addView(displayButton)
 
         val returnButton = TextView(this).apply {
             text = "Open Nexos"
@@ -200,10 +220,10 @@ class OverlayService : Service() {
 
     private fun refresh() {
         val sessionMs = readActiveSessionMs(this)
-        timerView?.text = "Session  •  ${formatDuration(sessionMs)}"
-        batteryView?.text = "Battery  •  ${readBattery(this)}"
-        thermalView?.text = "Thermal  •  ${readThermal(this)}"
-        profileView?.text = "Profile  •  ${readProfile(this)}"
+        timerView?.text = "SESSION  •  ${formatDuration(sessionMs)}"
+        batteryView?.text = "BATTERY  •  ${readBattery(this)}"
+        thermalView?.text = "THERMAL  •  ${readThermal(this)}"
+        profileView?.text = "PROFILE  •  ${readProfile(this)}"
     }
 
     private fun removeOverlay() {
@@ -246,6 +266,48 @@ class OverlayService : Service() {
         if (startedForeground) {
             try { stopForeground(true) } catch (e: Exception) { }
             startedForeground = false
+        }
+    }
+
+    private inner class DragTouchListener(
+        private val params: WindowManager.LayoutParams
+    ) : View.OnTouchListener {
+        private var downX = 0f
+        private var downY = 0f
+        private var startX = 0
+        private var startY = 0
+        private var dragging = false
+
+        override fun onTouch(view: View, event: android.view.MotionEvent): Boolean {
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    dragging = false
+                    return true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(6)) dragging = true
+                    if (dragging) {
+                        params.x = (startX - dx).coerceAtLeast(0)
+                        params.y = (startY + dy).coerceAtLeast(0)
+                        try { windowManager?.updateViewLayout(rootView, params) } catch (_: Exception) { }
+                    }
+                    return true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!dragging) {
+                        expanded = !expanded
+                        panel?.visibility = if (expanded) View.VISIBLE else View.GONE
+                    }
+                    return true
+                }
+            }
+            return false
         }
     }
 
@@ -316,7 +378,7 @@ class OverlayService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 47080
-        private const val UPDATE_INTERVAL_MS = 2000L
+        private const val UPDATE_INTERVAL_MS = 1000L
         private const val PREFS_NAME = "nexos_prefs"
         private const val KEY_MODE = "mode"
         private const val KEY_SESSIONS = "nexos_sessions"
