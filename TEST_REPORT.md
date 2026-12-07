@@ -1,40 +1,38 @@
-# NEXOS 1.0.0 — TEST REPORT
+# Test report — NEXOS 2.0.0-beta.7
 
-Date: 2026-12-06
+## Source checks
+- [x] Source ZIP integrity checked before editing.
+- [x] Version metadata updated to `2.0.0-beta.7` / version code `17`.
+- [x] Added pure local diagnostics rules for battery, memory pressure, thermal status, storage and display refresh rate.
+- [x] Added explicit diagnostic status/severity labels and manual recheck.
+- [x] Added explicit Android Settings shortcuts for Display, Battery Saver and Storage.
+- [x] Settings shortcuts only launch system settings; no silent system changes or Shizuku commands are executed.
+- [x] Documentation updated.
 
-## Verification scope (honest)
+## Not verified
+- [ ] Gradle compilation / APK packaging.
+- [ ] Physical-device runtime and OEM-specific settings intent availability.
+- [ ] UI interaction, rotation and accessibility testing.
 
-Nexos 1.0.0 is **build-green** in CI. It is **NOT production-ready**. This environment has no Android SDK on device and no emulator; the GitHub Actions workflow is the compile authority. Only **clean compilation**, **artifact production**, **structural correctness**, and **static audit** are verified. On-device runtime, instrumented UI tests, real Shizuku binding, real system-installer flow, and signed-APK verification against a server-signed update are **not** verified here.
+## Limitations
+- Storage measurement uses the app-accessible external files area and is not a full device-wide storage audit.
+- Thermal status is unavailable on Android versions below the supported API or devices that do not expose it.
+- Refresh rate is the currently reported display mode, not a promise that a game is rendering at that rate.
+- CPU/GPU utilization and game FPS remain unavailable; no synthetic values are displayed.
+- Guided settings actions require the user to make any changes within Android Settings.
 
-## Final build (CI, run 47681693616, commit 395b9cf, then re-run for docs)
 
-1. **Clean Gradle build**: `gradle clean` ✓
-2. **Assemble debug APK**: `gradle assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk` ✓
-3. **Assemble release APK**: `gradle assembleRelease` → `app/build/outputs/apk/release/app-release-unsigned.apk` ✓ (unsigned; no signing secrets in this build)
-4. **Run available unit tests**: `gradle test` ✓ (no unit-test sources are present)
-5. **Run available UI tests**: **not available** (no `app/src/androidTest`, no test dependencies; not run)
-6. **Verify APK outputs**: debug + release APKs downloaded from CI artifacts; contain `classes*.dex`, `AndroidManifest.xml`, `resources.arsc`; non-empty; SHA-256 computed.
-7. **Verify GitHub Actions**: `Nexos Android Build` green; `Clean`/`assembleDebug`/`assembleRelease`/`test`/upload all ✓; `release` job correctly skipped on non-tag.
-8. **Inspect final manifest & permissions**: `SYSTEM_ALERT_WINDOW`, `REQUEST_INSTALL_PACKAGES`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`, `QUERY_ALL_PACKAGES`, `screenOrientation=unspecified`, `OverlayService` not-exported + `specialUse`, `FileProvider` not-exported + `grantUriPermissions`, Shizuku `<queries>` package, no signing secrets.
+## 2.0.0-beta.8 source checks
+- [x] Added deterministic local game launch profile decision engine.
+- [x] Added per-game opt-in persisted in SharedPreferences.
+- [x] Launch-time rules update only the selected game's saved Nexos profile.
+- [x] Missing device signals preserve the existing profile.
+- [x] Launch decision history explicitly records preference-only behavior.
+- [x] Updated version to `2.0.0-beta.8` / version code `18`.
+- [ ] Gradle compilation / APK packaging.
+- [ ] Physical-device UI and launch-flow verification.
 
-## Static functional audit (not on-device)
-
-Reviewed for: application startup; navigation; game discovery; game classification; favorites; game launching; persistent settings; device information; thermal status; session tracking; Shizuku; permission handling; performance monitoring; optimization profiles; landscape dashboard; floating overlay; update verification. Plus bug classes: build errors, runtime crashes (not verifiable), broken buttons, navigation, scrolling, state restoration, permission failures, memory leaks, unnecessary background work, UI overflow, accessibility, API compatibility (minSdk 26 / compileSdk 35; version guards for API 28/30/34 APIs).
-
-## Bugs found and fixed in this milestone
-
-1. **Session persistence wipe**: `sessions` initialized `emptyList()` + `LaunchedEffect` re-persisted empty; `loadSessions` unused. Fixed: restore `sessions` + `activeSession` from `nexos_sessions`.
-2. **Stale honesty strings**: version showed `Nexos 0.2.0`; `Signed update manager`/`Session history` showed `Not integrated yet` though implemented. Fixed for 1.0.0.
-3. **CI**: added `gradle clean` + `gradle test`; kept artifact publishing.
-
-## Known limitations / NOT verified
-
-See `README.md` §Known limitations. Highlights:
-- No update server configured; no signing secrets; release APK **unsigned**.
-- Shizuku detection only; no privileged ops executed; no real FPS/GPU/CPU-util sampling; no synthetic boosts.
-- On-device runtime + instrumented UI tests + actual overlay/installer + Shizuku + signed-update verification require a device/emulator and a real signed update; not performed.
-- Android-version-specific runtime behaviors guarded but not emulated.
-
-## Conclusion
-
-Nexos 1.0.0 is **buildable, tested at the compilation level, and honest**. Features are reported **complete only when implemented and verified (compiled + inspected)**; runtime-unverified areas are explicitly marked. **Not production-ready.**
+## Limitations
+- Automation runs only when the user launches a game from its NEXOS Game Details screen. It does not monitor or intercept launches made by other launchers.
+- Profile selection changes a Nexos preference only; it does not alter Android performance settings.
+- Thermal and battery signals depend on Android device/API availability.
