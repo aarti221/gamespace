@@ -58,14 +58,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Navy = Color(0xFF070D1B)
-private val Panel = Color(0xFF101B31)
-private val Panel2 = Color(0xFF142440)
-private val Blue = Color(0xFF368BFF)
-private val Cyan = Color(0xFF55D9F2)
-private val Muted = Color(0xFF91A4C1)
-private val White = Color(0xFFF3F7FF)
+private val Navy = Color(0xFF070914)
+private val Panel = Color(0xFF111629)
+private val Panel2 = Color(0xFF1A2038)
+private val Blue = Color(0xFF5577FF)
+private val Cyan = Color(0xFF54E5E8)
+private val Muted = Color(0xFF9AA8C4)
+private val White = Color(0xFFF4F6FF)
 private val Amber = Color(0xFFFFC66D)
+private val Violet = Color(0xFF9B7BFF)
 
 private const val PREFS_NAME = "nexos_prefs"
 private const val KEY_MODE = "mode"
@@ -76,6 +77,7 @@ private const val KEY_SESSIONS = "nexos_sessions"
 private const val KEY_SHIZUKU_CONSENT = "shizuku_consent"
 private const val KEY_GAME_PROFILES = "nexos_game_profiles"
 private const val KEY_ACTION_HISTORY = "nexos_action_history"
+private const val KEY_AUTO_PROFILE_PACKAGES = "nexos_auto_profile_packages"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,7 +93,8 @@ private enum class Page(val label: String, val icon: ImageVector) {
     Optimizer("Optimizer", Icons.Default.Tune),
     Settings("Settings", Icons.Default.Settings),
     Shizuku("Shizuku", Icons.Default.Shield),
-    Dashboard("Dashboard", Icons.Default.Bolt)
+    Dashboard("Dashboard", Icons.Default.Bolt),
+    Analytics("Insights", Icons.Default.Insights)
 }
 
 private data class GameItem(
@@ -109,7 +112,7 @@ private data class GameEntry(
     val removed: Boolean
 )
 
-private data class GameSession(
+internal data class GameSession(
     val packageName: String,
     val gameName: String,
     val startedAt: Long,
@@ -128,12 +131,12 @@ private fun NexosApp() {
     var refreshKey by remember { mutableStateOf(0) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var sessions by remember { mutableStateOf<List<GameSession>>(loadSessions(context)) }
-    var activeSession by remember { mutableStateOf<GameSession?>(loadSessions(context).firstOrNull { it.endedAt == null }) }
+    var activeSession by remember { mutableStateOf<GameSession?>(sessions.firstOrNull { it.endedAt == null }) }
     var shizukuConsent by remember { mutableStateOf(prefs.getBoolean(KEY_SHIZUKU_CONSENT, false)) }
     var shizukuState by remember { mutableStateOf(ShizukuManager(context).refresh(prefs.getBoolean(KEY_SHIZUKU_CONSENT, false))) }
     var shizukuRefreshKey by remember { mutableStateOf(0) }
 
-    LaunchedEffect(Unit) { mode = prefs.getString(KEY_MODE, "Balanced") ?: "Balanced" }
+    LaunchedEffect(Unit) { mode = modeDefault(context) }
     LaunchedEffect(library) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_LIBRARY, serializeLibrary(library)).apply()
     }
@@ -161,21 +164,34 @@ private fun NexosApp() {
     BackHandler(enabled = selectedGame != null) { selectedGame = null }
 
     val startSession: (String, String) -> Unit = { packageName, gameName ->
-        val session = GameSession(packageName, gameName, System.currentTimeMillis(), null)
-        activeSession = session
-        sessions = listOf(session) + sessions
+        val current = activeSession
+        if (current?.packageName != packageName) {
+            val now = System.currentTimeMillis()
+            val closed = if (current != null) sessions.map {
+                if (it.startedAt == current.startedAt && it.packageName == current.packageName && it.endedAt == null) it.copy(endedAt = maxOf(now, current.startedAt)) else it
+            } else sessions
+            val session = GameSession(packageName, gameName, now, null)
+            sessions = listOf(session) + closed
+            activeSession = session
+        }
     }
     val endSession: () -> Unit = {
         val current = activeSession
         if (current != null) {
             activeSession = null
-            sessions = sessions.map { if (it.startedAt == current.startedAt && it.packageName == current.packageName) it.copy(endedAt = System.currentTimeMillis()) else it }
+            sessions = sessions.map { if (it.startedAt == current.startedAt && it.packageName == current.packageName && it.endedAt == null) it.copy(endedAt = maxOf(System.currentTimeMillis(), current.startedAt)) else it }
         }
     }
 
     val grantShizukuConsent: () -> Unit = { shizukuConsent = true }
     val revokeShizukuConsent: () -> Unit = { shizukuConsent = false }
     val refreshShizuku: () -> Unit = { shizukuRefreshKey += 1 }
+
+    var showLaunch by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(if (prefs.getBoolean(KEY_REDUCED_MOTION, false)) 650L else 1900L)
+        showLaunch = false
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -184,6 +200,7 @@ private fun NexosApp() {
             onSurface = White
         )
     ) {
+        Box(Modifier.fillMaxSize().background(Navy)) {
         Scaffold(
             containerColor = Navy,
             bottomBar = {
@@ -215,7 +232,7 @@ private fun NexosApp() {
                 modifier = Modifier.padding(padding)
             ) { target ->
                 when (target) {
-                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession, shizukuState)
+                    Page.Home -> HomeScreen(mode, sessions, activeSession, startSession, endSession, shizukuState) { page = it }
                     Page.Library -> LibraryScreen(
                         library = library,
                         scanning = scanning,
@@ -239,14 +256,15 @@ private fun NexosApp() {
                     )
                     Page.Performance -> MonitorScreen()
                     Page.Optimizer -> OptimizerScreen(mode) { next ->
-                        mode = next
-                        prefs.edit().putString(KEY_MODE, next).apply()
+                        mode = NexosProfileRules.validate(next)
+                        prefs.edit().putString(KEY_MODE, mode).apply()
                     }
                     Page.Settings -> SettingsScreen(mode, prefs, shizukuState) { next ->
-                        mode = next
-                        prefs.edit().putString(KEY_MODE, next).apply()
+                        mode = NexosProfileRules.validate(next)
+                        prefs.edit().putString(KEY_MODE, mode).apply()
                     }
                     Page.Shizuku -> ShizukuScreen(shizukuState, grantShizukuConsent, revokeShizukuConsent, refreshShizuku)
+                    Page.Analytics -> AnalyticsScreen(sessions = sessions, activeSession = activeSession)
                     Page.Dashboard -> DashboardScreen(
                         library = library,
                         selectedGame = selectedGame,
@@ -256,8 +274,14 @@ private fun NexosApp() {
                         onSelectGame = { game -> selectedGame = game },
                         onLaunch = { packageName -> launchApp(context, packageName) },
                         onMode = { next ->
-                            mode = next
-                            prefs.edit().putString(KEY_MODE, next).apply()
+                            mode = NexosProfileRules.validate(next)
+                            prefs.edit().putString(KEY_MODE, mode).apply()
+                            val changedAt = System.currentTimeMillis()
+                            recordAction(context, OptimizationAction(
+                                id = changedAt, timestamp = changedAt, gamePackage = "", gameName = "Device",
+                                profile = mode, description = "User selected the default Nexos profile '$mode' from Gaming Control Center. Preference only; no Android system settings changed.",
+                                applied = false
+                            ))
                         },
                         onStartSession = startSession,
                         onEndSession = endSession,
@@ -268,6 +292,31 @@ private fun NexosApp() {
                     )
                 }
             }
+        }
+        if (showLaunch) NexosLaunchScreen()
+        }
+    }
+}
+
+@Composable
+private fun NexosLaunchScreen() {
+    var reveal by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { reveal = true }
+    val scale by animateFloatAsState(if (reveal) 1f else .72f, label = "nexos-logo-scale")
+    val alpha by animateFloatAsState(if (reveal) 1f else 0f, label = "nexos-logo-alpha")
+    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF20234B), Navy))), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(112.dp).clip(RoundedCornerShape(34.dp)).background(Brush.linearGradient(listOf(Cyan, Blue, Violet))).padding(3.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(31.dp)).background(Navy), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Bolt, contentDescription = null, tint = Cyan, modifier = Modifier.size((58 * scale).dp))
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("N E X O S", color = White.copy(alpha = alpha), fontSize = 27.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("CONTROL THE GAME. COMMAND THE DEVICE.", color = Cyan.copy(alpha = alpha), fontSize = 9.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.height(28.dp))
+            Text("2.0.0  •  BETA PREVIEW", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
         }
     }
 }
@@ -357,61 +406,90 @@ private fun HomeScreen(
     activeSession: GameSession?,
     startSession: (String, String) -> Unit,
     endSession: () -> Unit,
-    shizuku: ShizukuState
+    shizuku: ShizukuState,
+    onNavigate: (Page) -> Unit
 ) {
-    val context = LocalContext.current
     val stats = rememberDeviceStats()
+    val context = LocalContext.current
     ScreenColumn {
-        Header("Gaming intelligence system", "NEXOS") {
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Blue.copy(.18f)), Alignment.Center) {
-                Icon(Icons.Default.Bolt, null, tint = Cyan, modifier = Modifier.size(24.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NEXOS // GAMING SYSTEM", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                Text("Command center", color = White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                Text("${Build.MANUFACTURER} ${Build.MODEL}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Blue.copy(.35f), Cyan.copy(.12f)))), Alignment.Center) {
+                Icon(Icons.Default.Bolt, contentDescription = "Nexos", tint = Cyan, modifier = Modifier.size(27.dp))
             }
         }
         Spacer(Modifier.height(18.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("YOUR DEVICE", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                    Text("${Build.MANUFACTURER} ${Build.MODEL}", color = White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Android ${Build.VERSION.RELEASE}  •  API ${Build.VERSION.SDK_INT}", color = Muted, fontSize = 12.sp)
+                    Text("ACTIVE PROFILE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Text(mode.uppercase(), color = Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Text("Profile selection only — no hidden system tweaks", color = Muted, fontSize = 10.sp)
                 }
-                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Blue.copy(.16f)).padding(horizontal = 12.dp, vertical = 9.dp)) {
-                    Text(mode.uppercase(), color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
+                Icon(Icons.Default.Tune, null, tint = Cyan, modifier = Modifier.size(30.dp))
             }
-            Spacer(Modifier.height(15.dp))
-            Text("ENTER THE GAME. CONTROL THE EXPERIENCE.", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
-            Text("Device-aware tools. Honest metrics. No fake boosts.", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                HomeAction("Game library", Icons.Default.SportsEsports, Modifier.weight(1f)) { onNavigate(Page.Library) }
+                HomeAction("Performance", Icons.Default.ShowChart, Modifier.weight(1f)) { onNavigate(Page.Performance) }
+            }
         }
-        Spacer(Modifier.height(14.dp))
-        Text("LIVE DEVICE SNAPSHOT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(16.dp))
+        Text("DEVICE TELEMETRY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
         Spacer(Modifier.height(9.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             MetricTile("RAM USED", stats.ram, Icons.Default.Memory, Modifier.weight(1f))
             MetricTile("BATTERY", stats.battery, Icons.Default.BatteryStd, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(9.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             MetricTile("BATTERY TEMP", stats.temperature, Icons.Default.DeviceThermostat, Modifier.weight(1f))
             MetricTile("REFRESH RATE", stats.refresh, Icons.Default.DisplaySettings, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(15.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.VerifiedUser, null, tint = Cyan)
-                Spacer(Modifier.width(9.dp))
-                Text("CAPABILITY STATUS", color = White, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Default.Shield, null, tint = Cyan)
+                Spacer(Modifier.width(8.dp))
+                Text("SYSTEM CAPABILITIES", color = White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("LIVE STATUS", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             StatusLine("System memory", "System reported")
             StatusLine("Battery temperature", stats.temperature)
             StatusLine("GPU utilization / exact FPS", "Unavailable via universal public API")
-            StatusLine("Shizuku privileged controls", if (shizuku.available) "Available with user consent" else "Unavailable")
+            StatusLine("Shizuku", if (shizuku.available) "Detected — consent required for actions" else "Not connected")
+            Spacer(Modifier.height(8.dp))
+            Text("Nexos never invents FPS or promises performance gains it cannot measure.", color = Muted, fontSize = 10.sp)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(15.dp))
         SessionsSection(sessions, activeSession, endSession)
         Spacer(Modifier.height(12.dp))
-        Text("Nexos is running in Standard mode. Privileged changes are not applied in this build.", color = Muted, fontSize = 11.sp)
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("BETA PREVIEW  •  2.0.0-beta.4", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Spacer(Modifier.height(5.dp))
+            Text("The command center is being rebuilt in stages. Some advanced controls remain limited by Android permissions and device support.", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun HomeAction(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(15.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF26365C), Color(0xFF17233D))))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 13.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = null, tint = Cyan, modifier = Modifier.size(23.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -745,6 +823,33 @@ private fun LibraryRow(
     }
 }
 
+private fun isGameAutoProfileEnabled(context: Context, packageName: String): Boolean =
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getStringSet(KEY_AUTO_PROFILE_PACKAGES, emptySet())
+        ?.contains(packageName) == true
+
+private fun setGameAutoProfileEnabled(context: Context, packageName: String, enabled: Boolean) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val packages = prefs.getStringSet(KEY_AUTO_PROFILE_PACKAGES, emptySet())?.toMutableSet() ?: mutableSetOf()
+    if (enabled) packages.add(packageName) else packages.remove(packageName)
+    prefs.edit().putStringSet(KEY_AUTO_PROFILE_PACKAGES, packages).apply()
+}
+
+private fun readGameAutomationSignals(context: Context): GameAutomationSignals {
+    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val memory = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+    val battery = readBatteryStatus(context)
+    val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        runCatching { (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus }.getOrNull()
+    } else null
+    return GameAutomationSignals(
+        batteryPercent = battery.first.takeIf { it in 0..100 },
+        charging = battery.second,
+        lowMemory = memory.lowMemory,
+        thermalStatus = thermal
+    )
+}
+
 @Composable
 private fun GameDetailsScreen(
     game: GameItem,
@@ -759,6 +864,8 @@ private fun GameDetailsScreen(
 ) {
     val context = LocalContext.current
     var gameProfile by remember { mutableStateOf(loadGameProfile(context, game.packageName)) }
+    var autoProfileEnabled by remember { mutableStateOf(isGameAutoProfileEnabled(context, game.packageName)) }
+    var automationNote by remember { mutableStateOf<String?>(null) }
     ScreenColumn {
         Header("Game details", game.name) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = White) }
@@ -796,6 +903,13 @@ private fun GameDetailsScreen(
                             if (selectable) {
                                 setGameProfile(context, game.packageName, profile.name)
                                 gameProfile = profile.name
+                                val changedAt = System.currentTimeMillis()
+                                recordAction(context, OptimizationAction(
+                                    id = changedAt, timestamp = changedAt, gamePackage = game.packageName,
+                                    gameName = game.name, profile = profile.name,
+                                    description = "User selected the per-game Nexos profile '${profile.name}'. Preference only; no Android system settings changed.",
+                                    applied = false
+                                ))
                             }
                         }
                     )
@@ -806,7 +920,41 @@ private fun GameDetailsScreen(
             Text(profileInfo.description, color = Muted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("LAUNCH-TIME PROFILE AUTOMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Spacer(Modifier.height(6.dp))
+            Text("When enabled, Nexos checks Android-reported battery, memory and thermal signals when you launch this game, then updates this game's saved Nexos profile. It does not change Android system settings.", color = Muted, fontSize = 11.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (autoProfileEnabled) "Automation enabled" else "Automation disabled", color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Per-game opt-in · reversible", color = Muted, fontSize = 10.sp)
+                }
+                Switch(checked = autoProfileEnabled, onCheckedChange = { enabled ->
+                    setGameAutoProfileEnabled(context, game.packageName, enabled)
+                    autoProfileEnabled = enabled
+                    automationNote = if (enabled) "Profile will be reviewed automatically at the next launch." else "Automatic profile selection is off for this game."
+                }, colors = SwitchDefaults.colors(checkedThumbColor = Cyan, checkedTrackColor = Blue))
+            }
+            automationNote?.let { Text(it, color = Cyan, fontSize = 10.sp) }
+            Text("Rules: severe thermal pressure → Standard; low memory or low battery → Balanced; otherwise keep the current game profile. Missing signals never trigger a guessed change.", color = Muted, fontSize = 10.sp)
+        }
+        Spacer(Modifier.height(12.dp))
         Button(onClick = {
+            if (isGameAutoProfileEnabled(context, game.packageName)) {
+                val current = loadGameProfile(context, game.packageName)
+                val decision = GameAutomationEngine.recommend(readGameAutomationSignals(context), current)
+                if (decision.profile != current) {
+                    setGameProfile(context, game.packageName, decision.profile)
+                    gameProfile = decision.profile
+                }
+                automationNote = "Launch check: ${decision.profile}. ${decision.reason}"
+                recordAction(context, OptimizationAction(
+                    id = System.currentTimeMillis(), timestamp = System.currentTimeMillis(),
+                    gamePackage = game.packageName, gameName = game.name, profile = decision.profile,
+                    description = "Launch-time profile rule: ${decision.reason} Saved Nexos preference only; no Android system settings changed.",
+                    applied = false
+                ))
+            }
             val profile = loadGameProfile(context, game.packageName)
             recordAction(
                 context,
@@ -816,13 +964,20 @@ private fun GameDetailsScreen(
                     gamePackage = game.packageName,
                     gameName = game.name,
                     profile = profile,
-                    description = "Launched ${game.name}; read saved profile '$profile'; no system changes applied.",
-                    applied = true
+                    description = "Launched ${game.name}; read saved profile '$profile'. Preference only; no system settings changed.",
+                    applied = false
                 )
             )
-            onLaunch(game.packageName)
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(game.packageName)
+            if (launchIntent != null) {
+                onStartSession(game.packageName, game.name)
+                onLaunch(game.packageName)
+                automationNote = "${game.name} launched. Nexos is tracking this session; end it from Home, Dashboard or Insights when you finish."
+            } else {
+                automationNote = "Android could not find a launch activity for this app. No session was started."
+            }
         }, modifier = Modifier.fillMaxWidth()) {
-            Text("Launch ${game.name}")
+            Text("Launch & track session")
         }
         Spacer(Modifier.height(10.dp))
         Button(onClick = { onStartSession(game.packageName, game.name) }, modifier = Modifier.fillMaxWidth()) {
@@ -866,12 +1021,16 @@ private fun formatBytes(bytes: Long): String {
     return String.format(Locale.US, "%.1f %s", value, units[unit])
 }
 
-private fun readBatteryStatus(context: Context): Pair<Int, Boolean> {
+private fun readBatteryStatus(context: Context): Pair<Int, Boolean?> {
     val intent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
     val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+    val charging = when (status) {
+        BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL -> true
+        BatteryManager.BATTERY_STATUS_DISCHARGING, BatteryManager.BATTERY_STATUS_NOT_CHARGING -> false
+        else -> null
+    }
     val levelPercent = if (level >= 0 && scale > 0) (level * 100 / scale).toInt() else -1
     return Pair(levelPercent, charging)
 }
@@ -982,7 +1141,7 @@ private fun loadSessions(context: Context): List<GameSession> {
                 )
             )
         }
-        result
+        SessionRecovery.normalize(result)
     } catch (e: Exception) {
         emptyList()
     }
@@ -1025,6 +1184,13 @@ private fun launchApp(context: Context, packageName: String) {
     }
 }
 
+private fun openAndroidSettings(context: Context, action: String) {
+    val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching {
+        if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
+    }
+}
+
 @Composable
 private fun MonitorScreen() {
     val context = LocalContext.current
@@ -1035,6 +1201,29 @@ private fun MonitorScreen() {
     var monitoring by remember { mutableStateOf(false) }
     var metrics by remember { mutableStateOf<List<MetricInfo>>(emptyList()) }
     var sampleHistory by remember { mutableStateOf<List<MetricSample>>(emptyList()) }
+    var diagnosticsRefresh by remember { mutableIntStateOf(0) }
+    val intelligence = remember(diagnosticsRefresh) { DeviceIntelligence.collect(context) }
+    val diagnostics = remember(diagnosticsRefresh) {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memoryInfo = ActivityManager.MemoryInfo().also(activityManager::getMemoryInfo)
+        val batteryInfo = readBatteryStatus(context)
+        val thermalInfo = readThermalState(context)
+        val storageInfo = readStorageBytes(context)
+        val displaySnapshot = readDisplayInfo(context)
+        DeviceDiagnostics.evaluate(
+            DiagnosticInput(
+                batteryPercent = batteryInfo.first.takeIf { it in 0..100 },
+                charging = batteryInfo.second,
+                availableMemoryBytes = memoryInfo.availMem,
+                lowMemory = memoryInfo.lowMemory,
+                thermalStatus = thermalInfo.second.takeIf { thermalInfo.first },
+                thermalSupported = thermalInfo.first,
+                availableStorageBytes = storageInfo?.first,
+                totalStorageBytes = storageInfo?.second,
+                refreshRateHz = displaySnapshot?.third
+            )
+        )
+    }
 
     LaunchedEffect(monitoring) {
         if (!monitoring) return@LaunchedEffect
@@ -1054,23 +1243,35 @@ private fun MonitorScreen() {
             Spacer(Modifier.height(8.dp))
             StatusLine("Android version", "Android ${Build.VERSION.RELEASE}  •  API ${Build.VERSION.SDK_INT}")
             StatusLine("Device", "${Build.MANUFACTURER} ${Build.MODEL}")
+            StatusLine("Manufacturer", Build.MANUFACTURER ?: "Unavailable")
+            StatusLine("Model", Build.MODEL ?: "Unavailable")
             StatusLine("Memory used / total", stats.ram)
             StatusLine("Battery level", stats.battery)
             StatusLine("Battery temperature", stats.temperature)
+            StatusLine("Total physical RAM", intelligence.totalRamBytes?.let(::formatBytes) ?: "Unavailable")
+            StatusLine("Memory pressure threshold", intelligence.memoryThresholdBytes?.let(::formatBytes) ?: "Unavailable")
+            StatusLine("Battery charging", when (intelligence.charging) { true -> "Charging / full"; false -> "Not charging"; null -> "Unavailable" })
+            StatusLine("Battery temperature", intelligence.batteryTemperatureC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable")
+            StatusLine("Available RAM", intelligence.availableRamBytes?.let(::formatBytes) ?: "Unavailable")
+            StatusLine("App-accessible storage free / total", if (intelligence.storageAvailableBytes != null && intelligence.storageTotalBytes != null) "${formatBytes(intelligence.storageAvailableBytes)} / ${formatBytes(intelligence.storageTotalBytes)}" else "Unavailable")
+            StatusLine("Screen resolution", if (intelligence.screenWidthPx != null && intelligence.screenHeightPx != null) "${intelligence.screenWidthPx} × ${intelligence.screenHeightPx}" else "Unavailable")
+            StatusLine("Current refresh rate", intelligence.refreshRateHz?.let { String.format(Locale.US, "%.1f Hz", it) } ?: "Unavailable")
         }
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("MEMORY INFORMATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
             StatusLine("Memory used / total", stats.ram)
-            StatusLine("Available memory", stats.ram)
+            StatusLine("Available memory", intelligence.availableRamBytes?.let(::formatBytes) ?: "Unavailable")
+            StatusLine("Total physical RAM", intelligence.totalRamBytes?.let(::formatBytes) ?: "Unavailable")
+            StatusLine("Low-memory pressure", when (intelligence.lowMemory) { true -> "Reported by Android"; false -> "Not reported"; null -> "Unavailable" })
         }
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Text("BATTERY STATUS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
             StatusLine("Battery level", stats.battery)
-            StatusLine("Charging", if (readBatteryStatus(context).second) "Charging" else "Not charging")
+            StatusLine("Charging", when (readBatteryStatus(context).second) { true -> "Charging"; false -> "Not charging"; null -> "Unavailable" })
             StatusLine("Battery temperature", stats.temperature)
         }
         Spacer(Modifier.height(12.dp))
@@ -1106,6 +1307,46 @@ private fun MonitorScreen() {
             val storage = readStorageBytes(context)
             StatusLine("Available storage", if (storage == null) "Unavailable" else formatBytes(storage.first))
             StatusLine("Total storage", if (storage == null) "Unavailable" else formatBytes(storage.second))
+        }
+        Spacer(Modifier.height(12.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("DEVICE DIAGNOSTICS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    Text("Read-only checks from Android-reported signals", color = Muted, fontSize = 10.sp)
+                }
+                TextButton(onClick = { diagnosticsRefresh++ }) { Text("Recheck", color = Cyan) }
+            }
+            Spacer(Modifier.height(8.dp))
+            diagnostics.forEach { finding ->
+                val tint = when (finding.severity) {
+                    DiagnosticSeverity.GOOD -> Cyan
+                    DiagnosticSeverity.INFO -> Blue
+                    DiagnosticSeverity.WARNING -> Amber
+                    DiagnosticSeverity.CRITICAL -> Color(0xFFFF7777)
+                    DiagnosticSeverity.UNKNOWN -> Muted
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text(finding.title, color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(finding.detail, color = Muted, fontSize = 10.sp)
+                    }
+                    Text(finding.status, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("GUIDED ANDROID CONTROLS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Text("These shortcuts open Android settings. Nexos does not silently change system settings.", color = Muted, fontSize = 10.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { openAndroidSettings(context, android.provider.Settings.ACTION_DISPLAY_SETTINGS) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Open display settings")
+            }
+            OutlinedButton(onClick = { openAndroidSettings(context, android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Open battery saver settings")
+            }
+            OutlinedButton(onClick = { openAndroidSettings(context, android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Open storage settings")
+            }
         }
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
@@ -1240,7 +1481,7 @@ private fun loadGameProfiles(context: Context): Map<String, String> {
         val keys = obj.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            result[key] = obj.optString(key, "Balanced")
+            result[key] = NexosProfileRules.validate(obj.optString(key, "Balanced"))
         }
         result
     } catch (e: Exception) {
@@ -1256,16 +1497,18 @@ private fun serializeGameProfiles(map: Map<String, String>): String {
 
 private fun loadGameProfile(context: Context, packageName: String): String {
     val profiles = loadGameProfiles(context)
-    return profiles[packageName] ?: modeDefault(context)
+    return NexosProfileRules.validate(profiles[packageName], modeDefault(context))
 }
 
 private fun modeDefault(context: Context): String {
-    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_MODE, "Balanced") ?: "Balanced"
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val stored = prefs.getString(KEY_MODE, "Balanced")
+    return NexosProfileRules.validate(stored).also { if (it != stored) prefs.edit().putString(KEY_MODE, it).apply() }
 }
 
 private fun setGameProfile(context: Context, packageName: String, profile: String) {
     val profiles = loadGameProfiles(context).toMutableMap()
-    profiles[packageName] = profile
+    profiles[packageName] = NexosProfileRules.validate(profile)
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_GAME_PROFILES, serializeGameProfiles(profiles)).apply()
 }
 
@@ -1324,109 +1567,132 @@ private fun clearActionHistory(context: Context) {
 private fun OptimizerScreen(mode: String, onMode: (String) -> Unit) {
     val context = LocalContext.current
     var actionHistory by remember { mutableStateOf(loadActionHistory(context)) }
+    var recommendationDismissed by remember { mutableStateOf(false) }
+    var refreshSignals by remember { mutableIntStateOf(0) }
+    val signals = remember(refreshSignals) {
+        val snapshot = DeviceIntelligence.collect(context)
+        OptimizationSignals(
+            batteryPercent = snapshot.batteryPercent,
+            isCharging = snapshot.charging,
+            availableMemoryBytes = snapshot.availableRamBytes,
+            lowMemory = snapshot.lowMemory,
+            thermalStatus = snapshot.thermalStatus,
+            thermalStatusSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        )
+    }
+    val recommendation = remember(signals) { OptimizationAdvisor.recommend(signals) }
 
     ScreenColumn {
-        Header("Device-aware control", "Optimizer")
-        Spacer(Modifier.height(8.dp))
-        Text("Select a profile. This foundation stores your choice, checks compatibility, records what was actually applied, and does not apply hidden system tweaks.", color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(14.dp))
+        Header("Device-aware control", "Smart Optimizer")
+        Text("Nexos evaluates Android-reported device conditions and explains a suggested profile. Nothing is applied automatically.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
 
-        Text("PROFILE SELECTION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-        Spacer(Modifier.height(8.dp))
-        OPTIMIZATION_PROFILES.forEach { profile ->
-            val selected = mode == profile.name
-            val selectable = profile.status == MetricState.AVAILABLE
-            SurfaceCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(profile.name, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text(profile.description, color = Muted, fontSize = 11.sp)
-                    }
-                    RadioButton(
-                        selected = selected && selectable,
-                        onClick = { if (selectable) onMode(profile.name) },
-                        enabled = selectable,
-                        colors = RadioButtonDefaults.colors(selectedColor = Cyan, unselectedColor = Muted)
-                    )
+        if (!recommendationDismissed) SurfaceCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("INTELLIGENCE RECOMMENDATION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Text(recommendation.title, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
-                if (!selectable) {
-                    Text("UNAVAILABLE • SAFETY-GATED", color = Amber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
+                Text(recommendation.severity, color = if (recommendation.severity == "HIGH") Amber else Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(recommendation.reason, color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            recommendation.actions.forEach { Text("• $it", color = White, fontSize = 11.sp) }
+            Spacer(Modifier.height(12.dp))
+            Text("Suggested saved profile: ${recommendation.profile}", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Button(
+                onClick = {
+                    onMode(recommendation.profile)
+                    val stamp = System.currentTimeMillis()
+                    recordAction(context, OptimizationAction(
+                        id = stamp, timestamp = stamp, gamePackage = "", gameName = "Device",
+                        profile = recommendation.profile,
+                        description = "User accepted recommendation: ${recommendation.title}. Saved profile preference only; no Android system setting was changed.",
+                        applied = false
+                    ))
+                    actionHistory = loadActionHistory(context)
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Use recommendation") }
+            Text("This saves a Nexos preference only. It does not change CPU/GPU clocks, thermal limits, refresh rate, background processes, or Android power mode.", color = Muted, fontSize = 10.sp)
+            TextButton(onClick = { recommendationDismissed = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Dismiss recommendation", color = Muted)
             }
         }
 
-        val current = OPTIMIZATION_PROFILES.firstOrNull { it.name == mode } ?: OPTIMIZATION_PROFILES.first()
-        SurfaceCard(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text("PROFILE DETAILS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(8.dp))
-            StatusLine("Description", current.description)
-            StatusLine("Intended use", current.intendedUse)
-            StatusLine("Current status", current.status.name)
-            Spacer(Modifier.height(8.dp))
-            Text("Supported actions", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            current.supportedActions.forEach { action -> Text("• $action", color = Muted, fontSize = 11.sp) }
-            Spacer(Modifier.height(6.dp))
-            Text("Compatibility requirements", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            current.compatibilityRequirements.forEach { requirement -> Text("• $requirement", color = Muted, fontSize = 11.sp) }
-            Spacer(Modifier.height(6.dp))
-            Text("Expected trade-offs", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            current.expectedTradeoffs.forEach { tradeoff -> Text("• $tradeoff", color = Muted, fontSize = 11.sp) }
-        }
         Spacer(Modifier.height(12.dp))
-
         SurfaceCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Shield, null, tint = Cyan)
-                Spacer(Modifier.width(8.dp))
-                Text("Thermal protections are never disabled.", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("DEVICE SIGNALS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { refreshSignals++ }) { Text("Refresh") }
             }
-            Spacer(Modifier.height(8.dp))
-            Text("No hidden or irreversible system modifications. No silent app killing. No security protections disabled. No system settings changed without clear user consent.", color = Muted, fontSize = 11.sp)
+            StatusLine("Battery", signals.batteryPercent?.let { "$it%" } ?: "Unavailable")
+            StatusLine("Charging", when (signals.isCharging) { true -> "Yes"; false -> "No"; null -> "Unavailable" })
+            StatusLine("Available memory", signals.availableMemoryBytes?.let { formatInsightBytes(it) } ?: "Unavailable")
+            StatusLine("Low-memory signal", when (signals.lowMemory) { true -> "Reported by Android"; false -> "Not reported"; null -> "Unavailable" })
+            val thermalText = when (signals.thermalStatus) {
+                PowerManager.THERMAL_STATUS_NONE -> "Normal"
+                PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+                PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+                PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+                PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+                PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
+                else -> if (signals.thermalStatusSupported) "Unavailable" else "Unsupported on this Android version"
+            }
+            StatusLine("Thermal status", thermalText)
         }
-        Spacer(Modifier.height(12.dp))
 
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("CAPABILITY STATUS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(8.dp))
-            OPTIMIZATION_PROFILES.forEach { profile ->
-                StatusLine(profile.name, profile.status.name)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("No FPS improvement is claimed unless reliably measured.", color = Muted, fontSize = 11.sp)
-        }
         Spacer(Modifier.height(12.dp))
-
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("RESET / REVERSAL", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { onMode("Standard") }, modifier = Modifier.fillMaxWidth()) {
-                Text("Reset to Standard")
-            }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                clearActionHistory(context)
-                actionHistory = emptyList()
-            }, modifier = Modifier.fillMaxWidth()) {
-                Text("Reset action history")
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("ACTION HISTORY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(8.dp))
-            if (actionHistory.isEmpty()) {
-                Text("No actions recorded yet.", color = Muted, fontSize = 12.sp)
-            } else {
-                actionHistory.take(10).forEach { action ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(action.gameName.ifEmpty { action.gamePackage }, color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text(action.profile, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text(action.description, color = Muted, fontSize = 10.sp)
-                        Text(if (action.applied) "Applied" else "Not applied", color = if (action.applied) Cyan else Amber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Text("PROFILE PREFERENCES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        OPTIMIZATION_PROFILES.forEach { profile ->
+            val selected = mode == profile.name
+            val selectable = profile.status == MetricState.AVAILABLE || profile.status == MetricState.LIMITED
+            SurfaceCard(Modifier.fillMaxWidth().padding(bottom = 9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(profile.name, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(profile.description, color = Muted, fontSize = 11.sp)
+                        Text("${profile.status.name} · preference only", color = if (selectable) Cyan else Amber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
+                    RadioButton(selected = selected, onClick = {
+                        if (selectable) {
+                            onMode(profile.name)
+                            val changedAt = System.currentTimeMillis()
+                            recordAction(context, OptimizationAction(
+                                id = changedAt, timestamp = changedAt, gamePackage = "", gameName = "Device",
+                                profile = profile.name, description = "User selected the default Nexos profile '${profile.name}'. Preference only; no Android system settings changed.",
+                                applied = false
+                            ))
+                            actionHistory = loadActionHistory(context)
+                        }
+                    }, enabled = selectable,
+                        colors = RadioButtonDefaults.colors(selectedColor = Cyan, unselectedColor = Muted))
+                }
+            }
+        }
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("SAFETY GUARANTEES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(7.dp))
+            Text("• Thermal protections are never disabled.\n• No hidden system modifications or silent app killing.\n• No arbitrary Shizuku commands are executed.\n• No FPS gain is claimed without reliable measurement.\n• Recommendations are local and informational.", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = { onMode("Standard") }, modifier = Modifier.fillMaxWidth()) { Text("Reset saved profile to Standard") }
+        }
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("DECISION HISTORY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { clearActionHistory(context); actionHistory = emptyList() }) { Text("Clear") }
+            }
+            if (actionHistory.isEmpty()) Text("No decisions recorded yet.", color = Muted, fontSize = 12.sp)
+            else actionHistory.take(12).forEach { action ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(action.gameName.ifEmpty { "Device" }, color = White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(action.profile, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(action.description, color = Muted, fontSize = 10.sp)
+                    Text("Saved preference · no system action", color = Amber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1692,7 +1958,7 @@ private fun DashboardRightPanel(
         Text("BATTERY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
         Spacer(Modifier.height(8.dp))
         StatusLine("Battery level", stats.battery)
-        StatusLine("Charging", if (readBatteryStatus(context).second) "Charging" else "Not charging")
+        StatusLine("Charging", when (readBatteryStatus(context).second) { true -> "Charging"; false -> "Not charging"; null -> "Unavailable" })
         StatusLine("Battery temperature", stats.temperature)
         Spacer(Modifier.height(10.dp))
 
@@ -1803,7 +2069,17 @@ private fun SettingsScreen(mode: String, prefs: SharedPreferences, shizuku: Shiz
         Spacer(Modifier.height(12.dp))
         UpdateCenter()
         Spacer(Modifier.height(12.dp))
-        Text("Nexos 1.0.0 • build", color = Muted, fontSize = 11.sp)
+        Text("NEXOS 2.0.0-beta.10 • BUILD 20", color = Muted, fontSize = 11.sp)
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("BETA CHANNEL", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Spacer(Modifier.weight(1f))
+                Text("PREVIEW", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(7.dp))
+            Text("You are using the Nexos 2.0 beta preview.", color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("In-app beta delivery is being prepared. Updates are not available until a verified release feed is configured. Stable 1.0.0 remains a separate release line.", color = Muted, fontSize = 11.sp)
+        }
     }
 }
 
@@ -1911,7 +2187,8 @@ private fun UpdateCenter() {
 private fun OverlayControls() {
     val context = LocalContext.current
     var permissionGranted by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
-    var overlayEnabled by remember { mutableStateOf(false) }
+    val overlayPrefs = remember(context) { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    var overlayEnabled by remember { mutableStateOf(OverlayRuntimeState.running) }
 
     SurfaceCard(Modifier.fillMaxWidth()) {
         Text("FLOATING OVERLAY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
@@ -1928,7 +2205,10 @@ private fun OverlayControls() {
             Text("Grant overlay permission")
         }
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { permissionGranted = android.provider.Settings.canDrawOverlays(context) }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = {
+            permissionGranted = android.provider.Settings.canDrawOverlays(context)
+            overlayEnabled = OverlayRuntimeState.running
+        }, modifier = Modifier.fillMaxWidth()) {
             Text("Re-check permission")
         }
         Spacer(Modifier.height(8.dp))
@@ -1937,8 +2217,10 @@ private fun OverlayControls() {
             permissionGranted = granted
             if (granted) {
                 val serviceIntent = Intent(context, OverlayService::class.java)
-                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(serviceIntent) else context.startService(serviceIntent)
-                overlayEnabled = true
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(serviceIntent) else context.startService(serviceIntent)
+                    overlayEnabled = true
+                }.onFailure { overlayEnabled = false }
             }
         }, enabled = permissionGranted, modifier = Modifier.fillMaxWidth()) {
             Text("Enable floating overlay")
@@ -1946,7 +2228,8 @@ private fun OverlayControls() {
         Spacer(Modifier.height(8.dp))
         Button(onClick = {
             context.stopService(Intent(context, OverlayService::class.java))
-            overlayEnabled = false
+            overlayPrefs.edit().putBoolean("nexos_overlay_enabled", false).apply()
+            overlayEnabled = OverlayRuntimeState.running
         }, modifier = Modifier.fillMaxWidth()) {
             Text("Disable floating overlay")
         }
@@ -1962,4 +2245,170 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
         }
         Switch(checked = checked, onCheckedChange = onChecked, colors = SwitchDefaults.colors(checkedThumbColor = White, checkedTrackColor = Blue))
     }
+}
+
+
+@Composable
+private fun AnalyticsScreen(sessions: List<GameSession>, activeSession: GameSession?) {
+    val context = LocalContext.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+    val completed = sessions.filter { it.endedAt != null }
+    val durations = completed.map { ((it.endedAt ?: it.startedAt) - it.startedAt).coerceAtLeast(0L) }
+    val totalMs = durations.sum()
+    val todayStart = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val todayMs = completed.filter { it.startedAt >= todayStart }
+        .sumOf { ((it.endedAt ?: it.startedAt) - it.startedAt).coerceAtLeast(0L) }
+    val weeklyMs = completed.filter { it.startedAt >= now - 7L * 24L * 60L * 60L * 1000L }
+        .sumOf { ((it.endedAt ?: it.startedAt) - it.startedAt).coerceAtLeast(0L) }
+    val runningMs = activeSession?.let { (now - it.startedAt).coerceAtLeast(0L) } ?: 0L
+    val memory = remember(now) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+    }
+    val battery = remember(now) {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
+    }
+    val thermal = remember(now) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            runCatching { pm.currentThermalStatus }.getOrNull()
+        } else null
+    }
+    data class GameInsightRow(val packageName: String, val gameName: String, val totalMs: Long, val sessions: Int, val averageMs: Long)
+    val completedByGame = completed.groupBy { it.packageName }.map { (packageName, rows) ->
+        val completedDuration = rows.sumOf { ((it.endedAt ?: it.startedAt) - it.startedAt).coerceAtLeast(0L) }
+        val activeForGame = activeSession?.takeIf { it.packageName == packageName }
+            ?.let { (now - it.startedAt).coerceAtLeast(0L) } ?: 0L
+        val count = rows.size + if (activeForGame > 0L) 1 else 0
+        GameInsightRow(
+            packageName = packageName,
+            gameName = rows.firstOrNull()?.gameName ?: activeSession?.gameName.orEmpty(),
+            totalMs = completedDuration + activeForGame,
+            sessions = count,
+            averageMs = if (count > 0) (completedDuration + activeForGame) / count else 0L
+        )
+    }.toMutableList()
+    if (activeSession != null && completedByGame.none { it.packageName == activeSession.packageName }) {
+        val elapsed = (now - activeSession.startedAt).coerceAtLeast(0L)
+        completedByGame.add(GameInsightRow(activeSession.packageName, activeSession.gameName, elapsed, 1, elapsed))
+    }
+    val perGame = completedByGame.sortedByDescending { it.totalMs }.take(5)
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("GAMING INTELLIGENCE", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("Your play, understood.", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("Insights use locally recorded Nexos sessions and Android-reported device data.", color = Muted, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            InsightMetric("TODAY", formatInsightDuration(todayMs), Modifier.weight(1f))
+            InsightMetric("LAST 7 DAYS", formatInsightDuration(weeklyMs), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            InsightMetric("RECORDED TOTAL", formatInsightDuration(totalMs), Modifier.weight(1f))
+            InsightMetric("SESSIONS", completed.size.toString(), Modifier.weight(1f))
+        }
+        if (activeSession != null) {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel2), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("SESSION IN PROGRESS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(activeSession.gameName, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(formatInsightDuration(runningMs), color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    StatusLine("Game profile", loadGameProfile(context, activeSession.packageName))
+                    Text("Only this Nexos-tracked session is included in the live game total.", color = Muted, fontSize = 10.sp)
+                }
+            }
+        }
+        InsightSection("DEVICE HEALTH")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            InsightMetric("BATTERY", battery?.let { "$it%" } ?: "Unavailable", Modifier.weight(1f))
+            InsightMetric("AVAILABLE RAM", formatInsightBytes(memory.availMem), Modifier.weight(1f))
+        }
+        val thermalLabel = when (thermal) {
+            PowerManager.THERMAL_STATUS_NONE -> "Normal"
+            PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+            PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+            PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+            PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+            PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
+            else -> "Unavailable"
+        }
+        InsightMetric("THERMAL STATUS", thermalLabel, Modifier.fillMaxWidth())
+        InsightSection("TOP GAMES BY RECORDED TIME")
+        if (perGame.isEmpty()) {
+            Text("No completed sessions yet. Start and finish a tracked game session to build your insights.", color = Muted, fontSize = 12.sp)
+        } else {
+            perGame.forEachIndexed { index, item ->
+                val maxDuration = perGame.maxOf { it.totalMs }.coerceAtLeast(1L)
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${index + 1}. ${item.gameName}", color = White, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(formatInsightDuration(item.totalMs), color = Cyan, fontSize = 12.sp)
+                        }
+                        Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)).background(Panel2)) {
+                            Box(Modifier.fillMaxWidth((item.totalMs.toFloat() / maxDuration).coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(Brush.horizontalGradient(listOf(Blue, Cyan))))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${item.sessions} tracked sessions", color = Muted, fontSize = 10.sp)
+                            Text("Avg ${formatInsightDuration(item.averageMs)}", color = Muted, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+        InsightSection("RECOMMENDATIONS")
+        val recommendation = when {
+            thermal == PowerManager.THERMAL_STATUS_SEVERE || thermal == PowerManager.THERMAL_STATUS_CRITICAL ||
+                thermal == PowerManager.THERMAL_STATUS_EMERGENCY || thermal == PowerManager.THERMAL_STATUS_SHUTDOWN ->
+                "Device reports elevated thermal status. Consider pausing gameplay and allowing the device to cool naturally."
+            battery != null && battery <= 20 -> "Battery is low. Consider Battery Saver profile or charging before a long session."
+            memory.lowMemory -> "Android reports low available memory. Close apps you no longer need using normal Android controls."
+            else -> "No device-health warning is currently reported. Balanced is a sensible default; choose another profile based on your priorities."
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel2), modifier = Modifier.fillMaxWidth()) {
+            Text(recommendation, color = White, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
+        }
+        Text("Limitations: Nexos does not measure exact FPS or GPU utilization here. Session totals include only tracked sessions and are not a complete device usage report. Recommendations are informational and do not change system settings.", color = Muted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun InsightMetric(title: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun InsightSection(title: String) {
+    Text(title, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+}
+
+private fun formatInsightDuration(ms: Long): String {
+    val minutes = ms / 60_000L
+    val hours = minutes / 60L
+    return if (hours > 0) "${hours}h ${minutes % 60}m" else "${minutes}m"
+}
+
+private fun formatInsightBytes(bytes: Long): String {
+    val gib = bytes / (1024.0 * 1024.0 * 1024.0)
+    return String.format(Locale.getDefault(), "%.1f GB", gib)
 }

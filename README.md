@@ -1,10 +1,14 @@
-# NEXOS — Enter the Game. Control the Experience.
+# NEXOS — Control the Game. Command the Device.
 
-**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 1.0.0 · Android / Kotlin / Jetpack Compose**
+**Smart Game Library + Device Intelligence + Shizuku + Live Monitoring + Optimization + Landscape Dashboard + Floating Overlay + Secure Updates Release · version 2.0.0-beta.10 · Android / Kotlin / Jetpack Compose**
 
 Nexos is being built as a device-aware gaming hub. This source archive extends the 0.1.0 foundation with the complete, functional Game Library (0.2.0), the Device Intelligence and gaming session tracking system (0.3.0), and the optional Shizuku integration layer (0.4.0). It is not a claim that every feature in the master specification is already complete.
 
-## Included and functional in this release
+## Current beta status — 2.0.0-beta.10
+
+This is the tenth Nexos 2.0 beta source update. It introduces the refreshed indigo/cyan/violet identity and launch reveal while retaining the 1.0.0 feature modules. The in-app beta release feed is **not configured** in this build; no live beta update is available yet. The beta.10 source archive is packaged from the beta.9 foundation. A local Gradle build must be run in an environment with the configured Gradle distribution and Android SDK; no GitHub Actions run is claimed by this archive.
+
+## Included from the 1.0.0 foundation
 
 - Native Kotlin + Jetpack Compose application.
 - Original dark navy / electric-blue visual direction.
@@ -111,6 +115,20 @@ Nexos is being built as a device-aware gaming hub. This source archive extends t
 
 The profile selector currently stores a user preference only. It does **not** change CPU/GPU clocks, kill background processes, bypass Android restrictions, or claim a performance gain.
 
+## 2.0.0-beta.10 — Advanced Gaming Control & Device Intelligence
+
+- Preserves the beta.9 application ID, namespace, SharedPreferences keys, existing JSON formats, package discovery, Compose navigation, Shizuku status layer, update center and existing feature screens.
+- Adds a centralized, read-only `DeviceIntelligence` snapshot using Android APIs for available/total RAM, memory threshold/pressure, battery percentage and charging state, battery temperature when exposed, thermal status where supported, app-accessible storage, screen resolution, refresh rate, Android release/API level and device manufacturer/model.
+- Adds measured device values to the Performance overview. Null/unexposed values remain explicitly unavailable; no FPS, GPU utilization or CPU-frequency estimates are fabricated.
+- Validates saved profile names before use and falls back safely if stored profile data is invalid. Standard, Balanced and Performance remain selectable; Extreme remains safety-gated/unavailable.
+- Adds recommendation dismissal while retaining explicit acceptance and local decision history. Recommendations change only saved Nexos profile preferences.
+- Repairs interrupted session history on load by dropping malformed rows, clamping reversed timestamps and closing older duplicate active sessions while preserving the newest active session.
+- Starts the overlay foreground notification before attaching the overlay view; a foreground-start failure now aborts service startup instead of continuing without foreground status. Overlay enabled state is persisted and cleared when the service stops.
+- Adds JVM unit tests for recommendation rules, profile validation and session recovery.
+- GitHub Actions now invokes the repository Gradle wrapper rather than relying on a globally installed Gradle command.
+
+**Known beta.10 gaps:** custom user-defined profile authoring is not implemented; the profile set remains the existing built-in set. Overlay UI/service behavior, real-device telemetry, Android 14+ foreground-service behavior and upgrade-from-beta.9 data retention still require physical-device validation. The app still does not detect launches from other launchers or measure exact FPS/GPU/CPU utilization.
+
 ## Build
 
 Open the project in Android Studio with JDK 17, or run:
@@ -157,3 +175,64 @@ Push this project to a GitHub repository. The workflow at `.github/workflows/and
 ## Test report
 
 See `TEST_REPORT.md`. Summary: clean `gradle clean assembleDebug assembleRelease test` in CI; no unit/UI test sources; APK outputs + manifest + permissions verified; known limitations honestly listed; **not production-ready**.
+
+
+## 2.0.0-beta.2 preview
+
+This beta focuses on the redesigned gaming command center. Home now provides direct navigation to the Game Library and Performance Monitor, a clearer active-profile panel, reorganized device telemetry, and an explicit capability-status section. Metrics remain limited to values exposed by Android; exact FPS and GPU utilization are not fabricated.
+
+**Version:** `2.0.0-beta.2` (version code `12`). The in-app beta update feed is not yet configured; this build does not claim live update delivery.
+
+
+## 2.0.0-beta.4 — Gaming Overlay & Floating HUD
+
+This milestone improves the existing optional overlay with draggable positioning, a compact-to-expanded HUD, one-second session/telemetry refresh while monitoring is active, and a shortcut that opens Android display settings. Overlay permission is still granted by the user in Android settings. Device/OEM restrictions may affect availability.
+
+**Version:** `2.0.0-beta.4` (version code `14`). Build and on-device runtime verification are pending.
+
+
+## 2.0.0-beta.5 — Advanced Gaming Intelligence
+
+The Insights destination summarizes locally recorded completed gaming sessions: today's tracked time, rolling seven-day tracked time, recorded total, session count and top games by recorded duration. It also displays Android-reported battery percentage, available RAM and thermal status where supported, followed by informational recommendations.
+
+These are not complete device-usage statistics. Only Nexos-tracked sessions are counted; exact FPS and GPU utilization are not fabricated. Recommendations do not alter system settings.
+
+**Version:** `2.0.0-beta.5` (version code `15`). Compilation and device runtime verification are pending.
+
+
+## 2.0.0-beta.6 — Smart Optimization Intelligence
+
+The Optimizer now evaluates Android-reported battery percentage/charging state, available memory/low-memory status, and thermal status when supported. It produces an explainable recommendation and lets the user explicitly save the suggested Nexos profile. A local decision history records the choice. Profile selection remains a Nexos preference only: it does not alter CPU/GPU clocks, Android power mode, refresh rate, thermal protections, or background processes. No Shizuku privileged commands are executed.
+
+**Version:** `2.0.0-beta.6` (version code `16`). Build and on-device verification are pending.
+
+## 2.0.0-beta.7 — Advanced Device Intelligence & Guided Gaming Controls
+
+The Performance screen now includes a local read-only diagnostics summary for Android-reported battery state, memory pressure, thermal status (where supported), app-accessible storage and current display refresh rate. Findings use explicit OK / NOTICE / WARNING / CRITICAL / UNKNOWN states. A manual recheck refreshes the snapshot. Guided controls open Android Display, Battery Saver and Storage settings; they do not modify settings automatically. Storage figures refer to the app-accessible storage area measured by the app and should not be interpreted as a complete device-storage audit. No Shizuku privileged operation, FPS/GPU sampler or synthetic performance metric is added in this beta.
+
+**Version:** `2.0.0-beta.7` (version code `17`). Compilation and device runtime verification are pending.
+
+
+## 2.0.0-beta.8 — Game-aware Launch Automation
+
+- Per-game launch-time profile automation with explicit opt-in and an easy off switch.
+- Uses Android-reported thermal, low-memory and battery conditions to select only a saved Nexos profile.
+- Severe thermal pressure selects Standard; low-memory pressure or low battery selects Balanced; otherwise the current profile is retained.
+- Unknown signals never cause a guessed change. Launch decisions are recorded as preference-only events.
+- Automation runs only for launches initiated from the Nexos Game Details screen; it does not detect launches from other apps.
+- No Android system settings, CPU/GPU clocks, thermal protections or background processes are changed.
+
+**Current source version:** `2.0.0-beta.8` (version code `18`). Compilation and physical-device testing are pending.
+
+
+## 2.0.0-beta.9 — Gaming Experience Intelligence
+
+- Launching a game from its Game Details page now starts a Nexos-tracked session after confirming Android exposes a launch activity. If the app cannot be launched, no session is started.
+- Starting a different tracked game closes the previous active Nexos session before opening the new one; starting the same active game's session does not create a duplicate.
+- Insights now include the active session in the per-game time ranking and show tracked-session count and average duration per game.
+- The active-session card shows that game's saved Nexos profile.
+- Floating HUD now identifies the active tracked game and shows its per-game saved profile instead of always showing only the global profile.
+- Session data remains local. Tracking is limited to launches initiated through Nexos Game Details and sessions explicitly started by the user; it does not monitor other launchers or infer actual foreground app usage.
+- No Android system settings, CPU/GPU clocks, thermal protections, or background processes are modified.
+
+**Version:** `2.0.0-beta.9` (version code `19`). Android compilation and physical-device verification are pending.

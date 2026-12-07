@@ -23,20 +23,26 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure wrapper is executable
+        run: chmod +x gradlew
+
       - name: Clean
-        run: gradle clean
+        run: ./gradlew --no-daemon clean
 
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: ./gradlew --no-daemon assembleDebug
 
       - name: Build release APK
-        run: gradle assembleRelease
+        run: ./gradlew --no-daemon assembleRelease
 
       - name: Run available unit tests
-        run: gradle test
+        run: ./gradlew --no-daemon test
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -68,8 +74,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure wrapper is executable
+        run: chmod +x gradlew
 
       - name: Build signed release APK
         env:
@@ -82,7 +94,7 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nexos-release.jks"
             export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/nexos-release.jks"
           fi
-          gradle assembleRelease
+          ./gradlew --no-daemon assembleRelease
 
       - name: Package versioned release + checksum
         run: |
