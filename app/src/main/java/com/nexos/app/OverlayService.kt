@@ -1,324 +1,229 @@
 package com.nexos.app
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Service
-import android.content.Context
-import android.content.Intent
+import android.app.*
+import android.content.*
 import android.content.pm.ServiceInfo
-import android.os.Build
-import android.os.Handler
-import android.os.IBinder
-import android.os.Looper
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.*
 import android.provider.Settings
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
 
 class OverlayService : Service() {
-
-    private var windowManager: WindowManager? = null
-    private var rootView: View? = null
-    private var panel: LinearLayout? = null
-    private var timerView: TextView? = null
-    private var batteryView: TextView? = null
-    private var thermalView: TextView? = null
-    private var profileView: TextView? = null
-    private var monitoringView: TextView? = null
-    private var monitoringButton: TextView? = null
-    private var expanded = false
-    private var monitoring = true
-    private var startedForeground = false
-
+    private lateinit var floating: FloatingWindowManager
     private val handler = Handler(Looper.getMainLooper())
-    private val updateRunnable = object : Runnable {
+    private var foregroundStarted = false
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var recorder: MediaRecorder? = null
+    private var recordingPath: String? = null
+
+    private val tickRunnable = object : Runnable {
         override fun run() {
-            if (!monitoring) return
-            // Permission revocation handling
             if (!Settings.canDrawOverlays(this@OverlayService)) {
                 stopSelf()
                 return
             }
-            refresh()
-            handler.postDelayed(this, UPDATE_INTERVAL_MS)
+            floating.tick()
+            floating.updateTimers()
+            val refresh = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getFloat("aura_refresh_interval", 2f).coerceIn(1f, 10f)
+            handler.postDelayed(this, (refresh * 1000f).toLong())
         }
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-
     override fun onCreate() {
         super.onCreate()
-        startOverlay()
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_NOT_STICKY
-    }
-
-    override fun onDestroy() {
-        handler.removeCallbacks(updateRunnable)
-        removeOverlay()
-        stopForegroundService()
-        super.onDestroy()
-    }
-
-    private fun startOverlay() {
-        // Verify permission; gracefully disable if not granted
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return
         }
-
-        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        createOverlayView()
-
-        val layoutType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        val layoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            android.graphics.PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = 16
-            y = 48
-        }
-
-        try {
-            windowManager?.addView(rootView, layoutParams)
-        } catch (e: Exception) {
+        if (!startOverlayForeground()) {
             stopSelf()
             return
         }
-
-        startForegroundService()
-        refresh()
-        handler.postDelayed(updateRunnable, UPDATE_INTERVAL_MS)
+        floating = FloatingWindowManager(this)
+        floating.start()
+        OverlayRuntimeState.running = true
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(KEY_OVERLAY_ENABLED, true).apply()
+        handler.post(tickRunnable)
     }
 
-    private fun createOverlayView() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF0B1426.toInt())
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-        }
-
-        val toggle = TextView(this).apply {
-            text = "N"
-            setTextColor(0xFF070D1B.toInt())
-            setBackgroundColor(0xFF55D9F2.toInt())
-            textSize = 16f
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            isClickable = true
-            setOnClickListener {
-                expanded = !expanded
-                panel?.visibility = if (expanded) View.VISIBLE else View.GONE
-            }
-        }
-        root.addView(toggle)
-
-        val panelView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(dp(0), dp(8), dp(0), dp(0))
-        }
-        panel = panelView
-
-        timerView = makeLine("Session", "0:00")
-        batteryView = makeLine("Battery", "--")
-        thermalView = makeLine("Thermal", "--")
-        profileView = makeLine("Profile", "Balanced")
-        monitoringView = makeLine("Monitoring", "on")
-
-        panelView.addView(timerView)
-        panelView.addView(batteryView)
-        panelView.addView(thermalView)
-        panelView.addView(profileView)
-        panelView.addView(monitoringView)
-
-        monitoringButton = TextView(this).apply {
-            text = "Stop monitoring"
-            setTextColor(0xFFFFC66D.toInt())
-            textSize = 11f
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-            isClickable = true
-            setOnClickListener {
-                monitoring = !monitoring
-                monitoringView?.text = if (monitoring) "Monitoring  •  on" else "Monitoring  •  off"
-                monitoringButton?.text = if (monitoring) "Stop monitoring" else "Start monitoring"
-                if (monitoring) {
-                    handler.removeCallbacks(updateRunnable)
-                    handler.postDelayed(updateRunnable, UPDATE_INTERVAL_MS)
-                } else {
-                    handler.removeCallbacks(updateRunnable)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_TAKE_SCREENSHOT, ACTION_START_RECORD -> {
+                val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
+                val resultCode = intent.getIntExtra(EXTRA_PROJECTION_CODE, Activity.RESULT_CANCELED)
+                if (data != null && resultCode == Activity.RESULT_OK) {
+                    if (intent.action == ACTION_TAKE_SCREENSHOT) takeScreenshot(resultCode, data)
+                    else startRecording(resultCode, data)
                 }
             }
+            ACTION_STOP_RECORD -> stopRecording()
         }
-        panelView.addView(monitoringButton)
-
-        val returnButton = TextView(this).apply {
-            text = "Open Nexos"
-            setTextColor(0xFF55D9F2.toInt())
-            textSize = 11f
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-            isClickable = true
-            setOnClickListener {
-                val intent = Intent(this@OverlayService, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(intent)
-            }
-        }
-        panelView.addView(returnButton)
-
-        val closeButton = TextView(this).apply {
-            text = "Close overlay"
-            setTextColor(0xFF91A4C1.toInt())
-            textSize = 11f
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-            isClickable = true
-            setOnClickListener { stopSelf() }
-        }
-        panelView.addView(closeButton)
-
-        root.addView(panelView)
-        rootView = root
+        return START_NOT_STICKY
     }
 
-    private fun makeLine(label: String, value: String): TextView {
-        return TextView(this).apply {
-            text = "$label  •  $value"
-            setTextColor(0xFFF3F7FF.toInt())
-            textSize = 11f
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-        }
+    override fun onDestroy() {
+        handler.removeCallbacks(tickRunnable)
+        if (::floating.isInitialized) floating.stop()
+        stopRecording()
+        OverlayRuntimeState.running = false
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(KEY_OVERLAY_ENABLED, false).apply()
+        if (foregroundStarted) runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        super.onDestroy()
     }
 
-    private fun refresh() {
-        val sessionMs = readActiveSessionMs(this)
-        timerView?.text = "Session  •  ${formatDuration(sessionMs)}"
-        batteryView?.text = "Battery  •  ${readBattery(this)}"
-        thermalView?.text = "Thermal  •  ${readThermal(this)}"
-        profileView?.text = "Profile  •  ${readProfile(this)}"
-    }
-
-    private fun removeOverlay() {
-        val view = rootView ?: return
-        try {
-            windowManager?.removeView(view)
-        } catch (e: Exception) {
-            // ignore
-        }
-        rootView = null
-        panel = null
-    }
-
-    private fun startForegroundService() {
-        if (startedForeground) return
+    private fun startOverlayForeground(): Boolean {
         val channelId = "nexos_overlay"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, "Nexos overlay", NotificationManager.IMPORTANCE_LOW)
-            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(channelId, "Nexos AURA FLOAT", NotificationManager.IMPORTANCE_LOW))
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("Nexos overlay")
-            .setContentText("Floating controls active")
+            .setContentTitle("NEXOS AURA FLOAT")
+            .setContentText("Floating gaming environment active")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
             .build()
-        try {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(NOTIFICATION_ID, notification)
+            foregroundStarted = true
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun ensureMediaForeground() {
+        if (Build.VERSION.SDK_INT >= 29 && foregroundStarted) {
+            val channelId = "nexos_overlay"
+            val notification = Notification.Builder(this, channelId)
+                .setContentTitle(if (recordingPath != null) "NEXOS screen recording" else "NEXOS screen capture")
+                .setContentText("MediaProjection is active")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setOngoing(true)
+                .build()
             if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+                runCatching { startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) }
             }
-            startedForeground = true
-        } catch (e: Exception) {
-            // foreground not permitted; overlay still attempts to show
         }
     }
 
-    private fun stopForegroundService() {
-        if (startedForeground) {
-            try { stopForeground(true) } catch (e: Exception) { }
-            startedForeground = false
-        }
-    }
-
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
-    }
-
-    private fun readBattery(context: Context): String {
-        val intent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val status = intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
-        val charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
-        return if (percent >= 0) "$percent%${if (charging) " • charging" else ""}" else "Unavailable"
-    }
-
-    private fun readThermal(context: Context): String {
-        if (Build.VERSION.SDK_INT < 30) return "Unavailable"
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-        val statusCode = powerManager.getCurrentThermalStatus()
-        return when (statusCode) {
-            android.os.PowerManager.THERMAL_STATUS_NONE -> "Not throttled"
-            android.os.PowerManager.THERMAL_STATUS_LIGHT -> "Light throttling"
-            android.os.PowerManager.THERMAL_STATUS_MODERATE -> "Moderate throttling"
-            android.os.PowerManager.THERMAL_STATUS_SEVERE -> "Severe throttling"
-            android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "Critical throttling"
-            android.os.PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency shutdown"
-            android.os.PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown required"
-            else -> "Unavailable"
-        }
-    }
-
-    private fun readProfile(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_MODE, "Balanced") ?: "Balanced"
-    }
-
-    private fun readActiveSessionMs(context: Context): Long {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val json = prefs.getString(KEY_SESSIONS, null) ?: return 0L
-        return try {
-            val array = org.json.JSONArray(json)
-            var startedAt: Long? = null
-            for (i in 0 until array.length()) {
-                val obj = array.optJSONObject(i) ?: continue
-                if (obj.optLong("e", 0L) <= 0L) {
-                    startedAt = obj.optLong("a", 0L)
-                    break
-                }
+    private fun takeScreenshot(resultCode: Int, data: Intent) {
+        stopRecording()
+        val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val projection = runCatching { pm.getMediaProjection(resultCode, data) }.getOrNull() ?: return
+        mediaProjection = projection
+        val dm = resources.displayMetrics
+        val reader = ImageReader.newInstance(dm.widthPixels, dm.heightPixels, PixelFormat.RGBA_8888, 2)
+        val vd = projection.createVirtualDisplay(
+            "NexosScreenshot", dm.widthPixels, dm.heightPixels, dm.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler
+        )
+        handler.postDelayed({
+            val image = reader.acquireLatestImage()
+            if (image != null) {
+                val plane = image.planes[0]
+                val pixelStride = plane.pixelStride
+                val rowStride = plane.rowStride
+                val rowPadding = rowStride - pixelStride * dm.widthPixels
+                val bmp = Bitmap.createBitmap(dm.widthPixels + rowPadding / pixelStride, dm.heightPixels, Bitmap.Config.ARGB_8888)
+                bmp.copyPixelsFromBuffer(plane.buffer)
+                image.close()
+                val cropped = Bitmap.createBitmap(bmp, 0, 0, dm.widthPixels, dm.heightPixels)
+                saveScreenshot(cropped)
+                bmp.recycle()
+                cropped.recycle()
             }
-            val start = startedAt ?: return 0L
-            (System.currentTimeMillis() - start).coerceAtLeast(0L)
-        } catch (e: Exception) {
-            0L
+            reader.close()
+            vd.release()
+            projection.stop()
+            mediaProjection = null
+        }, 250L)
+    }
+
+    private fun saveScreenshot(bitmap: Bitmap) {
+        val dir = getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: filesDir
+        dir.mkdirs()
+        val file = java.io.File(dir, "NEXOS_${System.currentTimeMillis()}.png")
+        runCatching { file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, androidx.core.content.FileProvider.getUriForFile(this@OverlayService, "${packageName}.fileprovider", file))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(Intent.createChooser(intent, "Share screenshot").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    private fun startRecording(resultCode: Int, data: Intent) {
+        if (recorder != null) return
+        val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val projection = runCatching { pm.getMediaProjection(resultCode, data) }.getOrNull() ?: return
+        val dm = resources.displayMetrics
+        val dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+        dir.mkdirs()
+        val file = java.io.File(dir, "NEXOS_${System.currentTimeMillis()}.mp4")
+        val r = MediaRecorder()
+        runCatching {
+            r.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+            r.setVideoEncodingBitRate(8_000_000)
+            r.setVideoFrameRate(30)
+            r.setVideoSize(dm.widthPixels.coerceAtMost(1920), dm.heightPixels.coerceAtMost(1080))
+            r.setOutputFile(file.absolutePath)
+            r.prepare()
+            mediaProjection = projection
+            ensureMediaForeground()
+            val vd = projection.createVirtualDisplay(
+                "NexosRecording", dm.widthPixels, dm.heightPixels, dm.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, handler
+            )
+            mediaProjection = projection
+            virtualDisplay = vd
+            recorder = r
+            recordingPath = file.absolutePath
+            ensureMediaForeground()
+            r.start()
+        }.onFailure {
+            runCatching { r.reset(); r.release() }
+            projection.stop()
+            recordingPath = null
         }
     }
 
-    private fun formatDuration(ms: Long): String {
-        val totalSec = (ms / 1000L).toInt()
-        val hours = totalSec / 3600
-        val minutes = (totalSec % 3600) / 60
-        val seconds = totalSec % 60
-        val mm = String.format(java.util.Locale.US, "%02d", minutes)
-        val ss = String.format(java.util.Locale.US, "%02d", seconds)
-        return if (hours > 0) "${hours}:${mm}:${ss}" else "${minutes}:${ss}"
+    private fun stopRecording() {
+        val r = recorder ?: return
+        runCatching { r.stop() }
+        runCatching { r.reset() }
+        runCatching { r.release() }
+        recorder = null
+        virtualDisplay?.release()
+        virtualDisplay = null
+        mediaProjection?.stop()
+        mediaProjection = null
+        val finished = recordingPath
+        recordingPath = null
+        if (finished != null) Handler(Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(this, "Recording saved in NEXOS app Movies folder", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     companion object {
+        const val ACTION_TAKE_SCREENSHOT = "com.nexos.app.action.TAKE_SCREENSHOT"
+        const val ACTION_START_RECORD = "com.nexos.app.action.START_RECORD"
+        const val ACTION_STOP_RECORD = "com.nexos.app.action.STOP_RECORD"
+        const val EXTRA_PROJECTION_DATA = "projection_data"
+        const val EXTRA_PROJECTION_CODE = "projection_code"
         private const val NOTIFICATION_ID = 47080
-        private const val UPDATE_INTERVAL_MS = 2000L
         private const val PREFS_NAME = "nexos_prefs"
-        private const val KEY_MODE = "mode"
-        private const val KEY_SESSIONS = "nexos_sessions"
+        private const val KEY_OVERLAY_ENABLED = "nexos_overlay_enabled"
     }
 }
