@@ -122,12 +122,12 @@ internal class FloatingWindowManager(
                 for (i in 0 until rail.childCount - 1) rail.getChildAt(i).visibility = View.GONE
                 (it as TextView).text = "›"
                 it.contentDescription = "Expand launcher"
-                rail.setTag(R.id.nexos_aura_tag, true)
+                rail.setTag(true)
             } else {
                 for (i in 0 until rail.childCount - 1) rail.getChildAt(i).visibility = View.VISIBLE
                 (it as TextView).text = "‹"
                 it.contentDescription = "Collapse launcher"
-                rail.setTag(R.id.nexos_aura_tag, false)
+                rail.setTag(false)
             }
         }
         rail.addView(collapse, lp(dp(38), dp(38)))
@@ -335,7 +335,7 @@ internal class FloatingWindowManager(
             rowData.forEach { key ->
                 val b = TextView(context).apply {
                     text = key; gravity = Gravity.CENTER; textSize = 16f
-                    setTextColor(if (key == "=") 0xFF001321 else 0xFFF3F7FF)
+                    setTextColor(if (key == "=") 0xFF001321.toInt() else 0xFFF3F7FF.toInt())
                     background = panelBackground(if (key == "=") 0xFF00D8FF.toInt() else 0xCC0B1F3D.toInt(), 0x4400D8FF, 10)
                     setOnClickListener {
                         val d = display

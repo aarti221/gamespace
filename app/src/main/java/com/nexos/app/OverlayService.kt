@@ -37,6 +37,8 @@ class OverlayService : Service() {
         }
     }
 
+    override fun onBind(intent: Intent?): IBinder? = null
+
     override fun onCreate() {
         super.onCreate()
         if (!Settings.canDrawOverlays(this)) {
