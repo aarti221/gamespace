@@ -9,7 +9,8 @@ class Beta12ReleaseTest {
     }
 
     @Test fun stableSortsAfterSameVersionPrerelease() {
-        assertEquals(1, ReleaseVersionComparator.compare("2.0.0-beta.12", "2.0.0"))
+        assertEquals(-1, ReleaseVersionComparator.compare("2.0.0-beta.12", "2.0.0"))
+        assertEquals(1, ReleaseVersionComparator.compare("2.0.0", "2.0.0-beta.12"))
         assertEquals(-1, ReleaseVersionComparator.compare("2.0.0", "2.0.1-beta.1"))
     }
 
