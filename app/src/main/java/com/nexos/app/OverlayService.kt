@@ -137,6 +137,10 @@ private class AuraFloatManager(
     private val context: Context,
     private val wm: WindowManager
 ) {
+    companion object {
+        private const val PREFS = "nexos_prefs"
+        private const val KEY_FPS_ENABLED = "nexos_realtime_fps_enabled"
+    }
     private val prefs = context.getSharedPreferences("nexos_aura_float", Context.MODE_PRIVATE)
     private val windows = LinkedHashMap<String, FrameLayout>()
     private val states = LinkedHashMap<String, AuraWindowState>()
