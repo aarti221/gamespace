@@ -28,7 +28,7 @@ internal object AdaptiveDeviceEngine {
             widthDp >= 600 -> DeviceLayoutClass.EXPANDED
             else -> DeviceLayoutClass.STANDARD
         }
-        return DeviceCapabilities(widthDp, heightDp, metrics.density, hz, hz <= 60f || metrics.density >= 3.5f)
+        return DeviceCapabilities(widthDp, heightDp, metrics.density, hz, cls, hz <= 60f || metrics.density >= 3.5f)
     }
 
     fun scale(baseDp: Float, capabilities: DeviceCapabilities): Float = when (capabilities.layoutClass) {
