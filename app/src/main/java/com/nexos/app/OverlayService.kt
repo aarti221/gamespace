@@ -581,7 +581,8 @@ private class AuraFloatManager(
     private inner class WindowBar(type: AuraWindowType, state: AuraWindowState, frame: FrameLayout) : FrameLayout(context) {
         init {
             setBackgroundColor(0xFF0A1830.toInt())
-            val title = android.widget.TextView(context).apply { text = type.title; setTextColor(text.toArgbInt()); textSize = 12f; setPadding(dp(12), 0, 0, 0); gravity = Gravity.CENTER_VERTICAL }
+            val titleColor = text
+            val title = android.widget.TextView(context).apply { text = type.title; setTextColor(titleColor.toArgbInt()); textSize = 12f; setPadding(dp(12), 0, 0, 0); gravity = Gravity.CENTER_VERTICAL }
             addView(title, LayoutParams(dp(190), -1))
             val min = android.widget.TextView(context).apply { text = "–"; setTextColor(cyan.toArgbInt()); textSize = 18f; gravity = Gravity.CENTER; setOnClickListener { minimize(type.name) } }
             val close = android.widget.TextView(context).apply { text = "×"; setTextColor(cyan.toArgbInt()); textSize = 18f; gravity = Gravity.CENTER; setOnClickListener { remove(type.name) } }

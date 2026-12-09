@@ -56,7 +56,9 @@ internal object AuraPerformanceProvider {
         }.getOrNull()?.takeIf { it.isFinite() && it > 0f }
 
         val pss = runCatching {
-            Debug.getMemoryInfo(Debug.MemoryInfo()).totalPss
+            val info = Debug.MemoryInfo()
+            Debug.getMemoryInfo(info)
+            info.totalPss
         }.getOrNull()?.takeIf { it >= 0 }
 
         val cpu = readSystemCpuPercent()
