@@ -4,4 +4,4 @@
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="100"
     android:canRetrieveWindowContent="false"
-    android:description="Allows NEXOS Thermal Safety Guard to leave an active game when the device reaches a critical thermal state." />
+    android:description="@string/nexos_accessibility_service_description" />
