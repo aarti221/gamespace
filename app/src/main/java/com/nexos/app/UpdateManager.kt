@@ -83,19 +83,9 @@ class UpdateManager(private val context: Context) {
         }
     }
 
-    /** Compare semantic-ish versions. Returns -1 if current < latest, 0 if equal, 1 if current > latest. */
-    fun compareVersions(current: String, latest: String): Int {
-        val a = current.trim().removePrefix("v").split(".")
-        val b = latest.trim().removePrefix("v").split(".")
-        val n = maxOf(a.size, b.size)
-        for (i in 0 until n) {
-            val ai = a.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
-            val bi = b.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
-            if (ai < bi) return -1
-            if (ai > bi) return 1
-        }
-        return 0
-    }
+    /** SemVer-aware comparison used for beta and stable update channels. */
+    fun compareVersions(current: String, latest: String): Int =
+        ReleaseVersionComparator.compare(current, latest)
 
     private fun isHttps(url: String): Boolean = url.startsWith("https://")
 
@@ -238,5 +228,49 @@ class UpdateManager(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "nexos_prefs"
         private const val KEY_UPDATE_HISTORY = "nexos_update_history"
+    }
+}
+
+
+internal object ReleaseVersionComparator {
+    /**
+     * Compare numeric core versions and SemVer-style prerelease identifiers.
+     * Stable releases sort after prereleases (2.0.0 > 2.0.0-beta.12).
+     * Returns -1 if current < latest, 0 if equal, 1 if current > latest.
+     */
+    fun compare(current: String, latest: String): Int {
+        fun parse(raw: String): Pair<List<Long>, List<String>?> {
+            val normalized = raw.trim().removePrefix("v")
+            val parts = normalized.split("+", limit = 2).first()
+            val coreAndPre = parts.split("-", limit = 2)
+            val core = coreAndPre.first().split(".").map { it.toLongOrNull() ?: 0L }
+            val prerelease = coreAndPre.getOrNull(1)?.split(".")
+            return core to prerelease
+        }
+
+        val (aCore, aPre) = parse(current)
+        val (bCore, bPre) = parse(latest)
+        for (i in 0 until maxOf(aCore.size, bCore.size)) {
+            val a = aCore.getOrElse(i) { 0L }
+            val b = bCore.getOrElse(i) { 0L }
+            if (a != b) return a.compareTo(b).coerceIn(-1, 1)
+        }
+        if (aPre == null && bPre == null) return 0
+        if (aPre == null) return 1
+        if (bPre == null) return -1
+        for (i in 0 until maxOf(aPre.size, bPre.size)) {
+            val a = aPre.getOrNull(i) ?: return -1
+            val b = bPre.getOrNull(i) ?: return 1
+            val aNumber = a.toLongOrNull()
+            val bNumber = b.toLongOrNull()
+            val comparison = when {
+                aNumber != null && bNumber != null -> aNumber.compareTo(bNumber)
+                aNumber != null -> -1
+                bNumber != null -> 1
+                else -> a.compareTo(b)
+            }
+            if (comparison != 0) return comparison.coerceIn(-1, 1)
+        }
+        return 0
     }
 }
