@@ -64,7 +64,7 @@ internal object UniversalGamingProfile {
         val battery = readBatteryTemperature(context)
         val refresh = runCatching {
             @Suppress("DEPRECATION")
-            context.getSystemService(Context.WINDOW_SERVICE)?.defaultDisplay?.refreshRate
+            (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)?.defaultDisplay?.refreshRate
         }.getOrNull()?.takeIf { it > 0f }
         val gameMode = if (ShizukuController.canUse(context)) {
             val probe = ShizukuController.runShellCommand(context, "cmd game mode list ${shellQuote(gamePackage)}")

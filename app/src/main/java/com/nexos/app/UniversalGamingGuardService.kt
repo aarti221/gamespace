@@ -58,7 +58,7 @@ class UniversalGamingGuardService : Service() {
         val packages = runCatching { packageManager.getInstalledPackages(0) }.getOrDefault(emptyList())
         val protected = setOf(packageName, game, UniversalGamingProfile.activeGame(this), defaultHomePackage())
         val candidates = packages.asSequence()
-            .filter { (it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
+            .filter { ((it.applicationInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
             .map { it.packageName }
             .filter { it !in protected }
             .sortedBy { usage[it]?.lastTimeUsed ?: 0L }
