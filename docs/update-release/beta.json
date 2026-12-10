@@ -1,0 +1,9 @@
+{
+  "versionName": "2.0.0-beta.17.1",
+  "versionCode": 29,
+  "changelog": "NEXOS 2.0.0-beta.17.1 (UPDATE-FIXED): safer update checks, manifest and signature validation. Beta channel.",
+  "downloadUrl": "https://github.com/aarti221/gamespace/releases/download/v2.0.0-beta.17.1/Nexos-2.0.0-beta.17.1.apk",
+  "sha256": "4222ea84e4d8d27a8fe2a8b1eb6fe9b971e6da73b582c41ef93e1a300a2f0a30",
+  "releaseNotesUrl": "https://github.com/aarti221/gamespace/releases/tag/v2.0.0-beta.17.1",
+  "publishedAt": "2026-12-10T05:47:27Z"
+}
