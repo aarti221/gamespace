@@ -160,12 +160,40 @@ private class AuraFloatManager(
     private var hud: View? = null
     private var fpsCounter: View? = null
     private var zCounter = 10
+    private val handler = Handler(Looper.getMainLooper())
     private val bg = Color(0xF20A1428)
     private val panel = Color(0xF2142340)
     private val blue = Color(0xFF087CFF)
     private val cyan = Color(0xFF00D8FF)
     private val text = Color(0xFFF3F7FF)
     private val muted = Color(0xFFA9BEDB)
+
+    private fun prefs() = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun fpsEnabled(): Boolean = prefs().getBoolean(KEY_FPS_ENABLED, false)
+
+    private fun setFpsEnabled(enabled: Boolean) {
+        prefs().edit().putBoolean(KEY_FPS_ENABLED, enabled).apply()
+        if (enabled) addFpsCounter() else removeFpsCounter()
+    }
+
+    private fun addFpsCounter() {
+        if (fpsCounter != null) return
+        val root = ComposeView(context).apply { setContent { FpsCounter() } }
+        fpsCounter = root
+        val p = overlayParams(dp(96), dp(42)).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(116)
+            y = dp(118)
+        }
+        addDraggable(root, p, root)
+    }
+
+    private fun removeFpsCounter() {
+        fpsCounter?.let { runCatching { wm.removeView(it) } }
+        fpsCounter = null
+        RealtimeFpsProvider.stop(context)
+    }
 
     fun start() {
         addLauncher()
