@@ -5,7 +5,7 @@ plugins {
 }
 
 val updateManifestUrl = (project.findProperty("updateManifestUrl") as String?) ?: ""
-val escapedUpdateManifestUrl = updateManifestUrl.replace("\", "\\").replace("\"", "\\"")
+val escapedUpdateManifestUrl = updateManifestUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.nexos.app"
