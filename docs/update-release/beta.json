@@ -2,9 +2,9 @@
   "channel": "beta",
   "versionName": "2.0.0-beta.18",
   "versionCode": 30,
-  "changelog": "NEXOS 2.0.0-beta.18 (Game Manager, reference-integrated): in-game Game Manager, turbo launch intro, real FPS, Universal Gaming profile. Beta channel.",
+  "changelog": "NEXOS 2.0.0-beta.18 (Game Manager, reference-integrated): in-game Game Manager, turbo launch intro, real FPS, Universal Gaming profile. This build has the beta channel endpoint compiled in. Beta channel.",
   "downloadUrl": "https://github.com/aarti221/gamespace/releases/download/v2.0.0-beta.18/Nexos-2.0.0-beta.18.apk",
-  "sha256": "09bc9b1a85da6241dd10d261aad3c77f52f5a529293f4006984bc0f42967828f",
+  "sha256": "cbf7f1923b5fc68b8d3f96fb34e26953ec2c96b48f84942589f012c81bacf839",
   "releaseNotesUrl": "https://github.com/aarti221/gamespace/releases/tag/v2.0.0-beta.18",
   "publishedAt": "2026-12-10T06:11:36Z"
 }
