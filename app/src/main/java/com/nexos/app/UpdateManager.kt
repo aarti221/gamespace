@@ -8,13 +8,18 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URI
+import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
 
 enum class UpdateState { NO_SERVER_CONFIGURED, UP_TO_DATE, UPDATE_AVAILABLE, ERROR }
 
+enum class UpdateChannel { STABLE, BETA }
+
 data class UpdateRelease(
     val versionName: String,
     val versionCode: Long,
+    val channel: UpdateChannel,
     val changelog: String,
     val downloadUrl: String,
     val sha256: String,
@@ -32,8 +37,19 @@ data class UpdateHistoryEntry(val timestamp: Long, val type: String, val descrip
 
 class UpdateManager(private val context: Context) {
 
-    /** No update server is configured in this build. */
-    val updateServerUrl: String? = null
+    /**
+     * Update manifest endpoint. Keep this configurable so the same APK can be used
+     * with a real HTTPS release channel without hard-coding a dead endpoint.
+     * The build may provide UPDATE_MANIFEST_URL through BuildConfig.
+     */
+    val updateServerUrl: String? = try {
+        BuildConfig.UPDATE_MANIFEST_URL.trim().ifEmpty { null }
+    } catch (_: Throwable) {
+        null
+    }
+
+    fun defaultChannel(): UpdateChannel =
+        if (currentVersionName().contains("-beta", ignoreCase = true)) UpdateChannel.BETA else UpdateChannel.STABLE
 
     private val prefs get() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -58,46 +74,59 @@ class UpdateManager(private val context: Context) {
         return if (Build.VERSION.SDK_INT >= 26) context.packageManager.canRequestPackageInstalls() else true
     }
 
-    fun checkForUpdate(serverUrl: String? = updateServerUrl): UpdateCheckResult {
+    fun checkForUpdate(
+        serverUrl: String? = updateServerUrl,
+        channel: UpdateChannel = defaultChannel()
+    ): UpdateCheckResult {
         val server = serverUrl?.trim()
         if (server.isNullOrEmpty()) {
-            return UpdateCheckResult(UpdateState.NO_SERVER_CONFIGURED, null, "No update server is configured in this build. Nexos cannot check for updates.")
+            return UpdateCheckResult(UpdateState.NO_SERVER_CONFIGURED, null, "No HTTPS update manifest is configured for the ${channel.name.lowercase()} channel.")
         }
         if (!isHttps(server)) {
-            return UpdateCheckResult(UpdateState.ERROR, null, "Update server must use secure HTTPS.")
+            return UpdateCheckResult(UpdateState.ERROR, null, "Update manifest must use HTTPS.")
         }
         return try {
             val release = fetchReleaseManifest(server)
-                ?: return UpdateCheckResult(UpdateState.ERROR, null, "Could not retrieve a valid release manifest.")
+                ?: return UpdateCheckResult(UpdateState.ERROR, null, "The update manifest is missing or invalid.")
+            if (release.channel != channel) {
+                return UpdateCheckResult(UpdateState.ERROR, release, "Manifest channel ${release.channel.name.lowercase()} does not match selected ${channel.name.lowercase()} channel.")
+            }
             if (!isHttps(release.downloadUrl)) {
-                return UpdateCheckResult(UpdateState.ERROR, release, "Release download URL must use secure HTTPS.")
+                return UpdateCheckResult(UpdateState.ERROR, release, "Release download URL must use HTTPS.")
+            }
+            if (release.sha256.length != 64 || !release.sha256.matches(Regex("[0-9a-fA-F]{64}"))) {
+                return UpdateCheckResult(UpdateState.ERROR, release, "Release manifest contains an invalid SHA-256 checksum.")
+            }
+            if (release.versionCode <= 0L || release.versionName.isBlank()) {
+                return UpdateCheckResult(UpdateState.ERROR, release, "Release manifest contains an invalid version.")
             }
             val versionCompare = compareVersions(currentVersionName(), release.versionName)
-            if (versionCompare < 0 && release.versionCode > currentVersionCode()) {
-                UpdateCheckResult(UpdateState.UPDATE_AVAILABLE, release, "Update available: ${release.versionName}")
-            } else {
-                UpdateCheckResult(UpdateState.UP_TO_DATE, release, "Nexos is up to date.")
+            val codeCompare = release.versionCode.compareTo(currentVersionCode())
+            when {
+                versionCompare < 0 && codeCompare > 0 ->
+                    UpdateCheckResult(UpdateState.UPDATE_AVAILABLE, release, "Update available: ${release.versionName}")
+                versionCompare == 0 && codeCompare == 0 ->
+                    UpdateCheckResult(UpdateState.UP_TO_DATE, release, "Nexos is up to date.")
+                versionCompare > 0 || codeCompare > 0 ->
+                    UpdateCheckResult(UpdateState.ERROR, release, "Manifest version and versionCode are inconsistent with the installed app. Refusing update.")
+                else ->
+                    UpdateCheckResult(UpdateState.UP_TO_DATE, release, "Nexos is up to date.")
             }
         } catch (e: Exception) {
-            UpdateCheckResult(UpdateState.ERROR, null, "Update check failed: ${e.localizedMessage ?: "unknown error"}")
+            UpdateCheckResult(UpdateState.ERROR, null, "Update check failed: ${e.localizedMessage ?: "network error"}")
         }
     }
 
-    /** Compare semantic-ish versions. Returns -1 if current < latest, 0 if equal, 1 if current > latest. */
-    fun compareVersions(current: String, latest: String): Int {
-        val a = current.trim().removePrefix("v").split(".")
-        val b = latest.trim().removePrefix("v").split(".")
-        val n = maxOf(a.size, b.size)
-        for (i in 0 until n) {
-            val ai = a.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
-            val bi = b.getOrNull(i)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
-            if (ai < bi) return -1
-            if (ai > bi) return 1
-        }
-        return 0
-    }
+    /** SemVer-aware comparison used for beta and stable update channels. */
+    fun compareVersions(current: String, latest: String): Int =
+        ReleaseVersionComparator.compare(current, latest)
 
-    private fun isHttps(url: String): Boolean = url.startsWith("https://")
+    private fun isHttps(url: String): Boolean = try {
+        val uri = URI(url)
+        uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+    } catch (_: Exception) {
+        false
+    }
 
     private fun fetchReleaseManifest(serverUrl: String): UpdateRelease? {
         val connection = (URL(serverUrl).openConnection() as HttpURLConnection).apply {
@@ -113,6 +142,11 @@ class UpdateManager(private val context: Context) {
             UpdateRelease(
                 versionName = obj.optString("versionName", ""),
                 versionCode = obj.optLong("versionCode", 0L),
+                channel = when (obj.optString("channel", "stable").lowercase()) {
+                    "beta" -> UpdateChannel.BETA
+                    "stable" -> UpdateChannel.STABLE
+                    else -> throw IllegalArgumentException("Unknown update channel")
+                },
                 changelog = obj.optString("changelog", ""),
                 downloadUrl = obj.optString("downloadUrl", ""),
                 sha256 = obj.optString("sha256", ""),
@@ -124,38 +158,53 @@ class UpdateManager(private val context: Context) {
         }
     }
 
-    /** Download an HTTPS update package to [destination], reporting progress 0..100. Returns true on success. */
+    /** Download an HTTPS update package to [destination], reporting progress 0..100. */
     fun downloadUpdate(downloadUrl: String, destination: File, onProgress: (Int) -> Unit): Boolean {
         if (!isHttps(downloadUrl)) return false
         val connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15000
             readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/vnd.android.package-archive,application/octet-stream")
+            setRequestProperty("Cache-Control", "no-cache")
         }
+        val temp = File(destination.parentFile ?: context.cacheDir, destination.name + ".part")
         return try {
-            if (connection.responseCode != 200) return false
+            if (connection.responseCode !in 200..299) return false
+            destination.parentFile?.mkdirs()
+            temp.delete()
             val total = connection.contentLengthLong
             connection.inputStream.use { input ->
-                destination.outputStream().use { output ->
-                    val buffer = ByteArray(8192)
+                temp.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
                     var downloaded = 0L
+                    var lastProgress = -1
                     while (true) {
                         val read = input.read(buffer)
                         if (read == -1) break
                         output.write(buffer, 0, read)
                         downloaded += read
-                        val percent = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
-                        onProgress(percent)
+                        if (total > 0) {
+                            val percent = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                            if (percent != lastProgress) { lastProgress = percent; onProgress(percent) }
+                        }
                     }
                     output.flush()
                 }
             }
+            if (!temp.exists() || temp.length() <= 0L) return false
+            if (destination.exists()) destination.delete()
+            if (!temp.renameTo(destination)) {
+                temp.copyTo(destination, overwrite = true)
+                temp.delete()
+            }
             onProgress(100)
             true
-        } catch (e: Exception) {
-            try { if (destination.exists()) destination.delete() } catch (ignore: Exception) { }
+        } catch (_: Exception) {
             false
         } finally {
+            if (temp.exists()) temp.delete()
             connection.disconnect()
         }
     }
@@ -179,17 +228,28 @@ class UpdateManager(private val context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** Verify that [apkPath] is signed by the same certificate as the installed app. Never install unverified. */
+    /** Verify that [apkPath] is signed by the same certificate as the installed app. */
     fun verifyApkSignature(apkPath: String): Boolean {
-        if (Build.VERSION.SDK_INT < 28) return false
         val pm = context.packageManager
-        val installed = try {
-            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-        } catch (e: Exception) { return false }
-        val update = pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES) ?: return false
-        val installedCerts = installed.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentToString() }?.toSet() ?: emptySet()
-        val updateCerts = update.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentToString() }?.toSet() ?: emptySet()
-        return installedCerts.isNotEmpty() && installedCerts == updateCerts
+        return try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val update = pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES) ?: return false
+                val installedCerts = installed.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentToString() }?.toSet().orEmpty()
+                val updateCerts = update.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentToString() }?.toSet().orEmpty()
+                installedCerts.isNotEmpty() && installedCerts == updateCerts
+            } else {
+                @Suppress("DEPRECATION")
+                val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                @Suppress("DEPRECATION")
+                val update = pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNATURES) ?: return false
+                val installedCerts = installed.signatures?.map { it.toByteArray().contentToString() }?.toSet().orEmpty()
+                val updateCerts = update.signatures?.map { it.toByteArray().contentToString() }?.toSet().orEmpty()
+                installedCerts.isNotEmpty() && installedCerts == updateCerts
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Build an Android-supported install intent (system installer confirms; never silent; never bypass protections). */
@@ -238,5 +298,49 @@ class UpdateManager(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "nexos_prefs"
         private const val KEY_UPDATE_HISTORY = "nexos_update_history"
+    }
+}
+
+
+internal object ReleaseVersionComparator {
+    /**
+     * Compare numeric core versions and SemVer-style prerelease identifiers.
+     * Stable releases sort after prereleases (2.0.0 > 2.0.0-beta.12).
+     * Returns -1 if current < latest, 0 if equal, 1 if current > latest.
+     */
+    fun compare(current: String, latest: String): Int {
+        fun parse(raw: String): Pair<List<Long>, List<String>?> {
+            val normalized = raw.trim().removePrefix("v")
+            val parts = normalized.split("+", limit = 2).first()
+            val coreAndPre = parts.split("-", limit = 2)
+            val core = coreAndPre.first().split(".").map { it.toLongOrNull() ?: 0L }
+            val prerelease = coreAndPre.getOrNull(1)?.split(".")
+            return core to prerelease
+        }
+
+        val (aCore, aPre) = parse(current)
+        val (bCore, bPre) = parse(latest)
+        for (i in 0 until maxOf(aCore.size, bCore.size)) {
+            val a = aCore.getOrElse(i) { 0L }
+            val b = bCore.getOrElse(i) { 0L }
+            if (a != b) return a.compareTo(b).coerceIn(-1, 1)
+        }
+        if (aPre == null && bPre == null) return 0
+        if (aPre == null) return 1
+        if (bPre == null) return -1
+        for (i in 0 until maxOf(aPre.size, bPre.size)) {
+            val a = aPre.getOrNull(i) ?: return -1
+            val b = bPre.getOrNull(i) ?: return 1
+            val aNumber = a.toLongOrNull()
+            val bNumber = b.toLongOrNull()
+            val comparison = when {
+                aNumber != null && bNumber != null -> aNumber.compareTo(bNumber)
+                aNumber != null -> -1
+                bNumber != null -> 1
+                else -> a.compareTo(b)
+            }
+            if (comparison != 0) return comparison.coerceIn(-1, 1)
+        }
+        return 0
     }
 }

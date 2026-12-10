@@ -1,0 +1,5 @@
+64c399071d8a88db46e9c8229d3d2b27dda7720ca71d951372a4421059007a79  app/src/main/java/com/nexos/app/OverlayService.kt
+0aa170715d50a94e38054dab35fb214e23cdaad9c82f9c0f3e74001038e85d51  app/src/main/java/com/nexos/app/AuraPerformanceProvider.kt
+a3843e69d4a30b6015af1756ec2fe5bb094bf2c3b3943d1ce26de31a4b5e1bcf  app/src/main/java/com/nexos/app/AuraCalculator.kt
+17647b1151dca7f57f7c25992ad556cc25d1bef5e665f3615471d8591d92f0f0  app/src/main/java/com/nexos/app/AuraFloatModels.kt
+43a5688762bf1e2619164d9bd2d26e4e9dff8bb6915b75be4e1bfe2c48cd8166  app/src/main/java/com/nexos/app/MainActivity.kt
