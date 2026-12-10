@@ -13,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      UPDATE_MANIFEST_URL: https://raw.githubusercontent.com/aarti221/gamespace/update-channel/docs/update-release/beta.json
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,10 +32,10 @@ jobs:
         run: gradle clean
 
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug -PupdateManifestUrl="$UPDATE_MANIFEST_URL"
 
       - name: Build release APK
-        run: gradle assembleRelease
+        run: gradle assembleRelease -PupdateManifestUrl="$UPDATE_MANIFEST_URL"
 
       - name: Run available unit tests
         run: gradle test
@@ -82,7 +84,7 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nexos-release.jks"
             export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/nexos-release.jks"
           fi
-          gradle assembleRelease
+          gradle assembleRelease -PupdateManifestUrl="$UPDATE_MANIFEST_URL"
 
       - name: Package versioned release + checksum
         run: |
