@@ -3,63 +3,45 @@ package com.nexos.app
 import android.content.Context
 import android.content.pm.PackageManager
 
+/**
+ * Read-only Shizuku capability disclosure backed by the same verified capability
+ * check used by NEXOS privileged operations.
+ */
 class ShizukuManager(private val context: Context) {
 
-    var consentGranted: Boolean = false
-        private set
-
-    fun grantConsent() {
-        consentGranted = true
-    }
-
-    fun revokeConsent() {
-        consentGranted = false
-    }
-
-    fun refresh(consentGranted: Boolean): ShizukuState {
-        val installed = isInstalled(context)
-        val serviceRunning = installed && isServiceRunning(context)
-        val connected = installed && serviceRunning && consentGranted
-        val diagnostics = listOf(
-            "Shizuku package: ${SHIZUKU_PACKAGE}",
-            "Installed: $installed",
-            "Service running: $serviceRunning",
-            "User consent: $consentGranted",
-            "Connection verified: $connected"
-        )
+    fun refresh(@Suppress("UNUSED_PARAMETER") legacyConsentGranted: Boolean = false): ShizukuState {
+        val installed = isInstalled()
+        val connected = installed && ShizukuController.canUse(context)
         return ShizukuState(
             installed = installed,
-            serviceRunning = serviceRunning,
-            consentGranted = consentGranted,
+            serviceRunning = connected,
+            consentGranted = connected,
             connected = connected,
-            capabilities = SUPPORTED_CAPABILITIES,
-            diagnostics = diagnostics
+            capabilities = if (connected) listOf(
+                "SurfaceFlinger real-time FPS measurement",
+                "Emergency game force-stop"
+            ) else emptyList(),
+            diagnostics = listOf(
+                "Shizuku package: $SHIZUKU_PACKAGE",
+                "Installed: $installed",
+                "Connection verified: $connected",
+                if (connected) "Privileged NEXOS operations: enabled for verified capabilities" else "Privileged NEXOS operations: disabled"
+            )
         )
     }
 
-    private fun isInstalled(context: Context): Boolean {
-        return try {
-            context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) != null
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    private fun isServiceRunning(context: Context): Boolean {
-        return try {
-            val info = context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, PackageManager.GET_SERVICES) ?: return false
-            info.services?.any { it.name?.contains("Shizuku", ignoreCase = true) == true } ?: false
-        } catch (e: Exception) {
-            false
-        }
+    private fun isInstalled(): Boolean = try {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    } catch (_: Exception) {
+        false
     }
 
     companion object {
-        const val SHIZUKU_PACKAGE: String = "com.shizuku"
-        val SUPPORTED_CAPABILITIES: List<String> = listOf(
-            "Thermal guidance (read-only, user-approved)",
-            "Reviewed performance operations (user-approved allowlist)"
-        )
+        const val SHIZUKU_PACKAGE: String = "moe.shizuku.privileged.api"
     }
 }
 
