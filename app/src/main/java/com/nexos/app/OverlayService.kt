@@ -160,6 +160,7 @@ private class AuraFloatManager(
     private var hud: View? = null
     private var fpsCounter: View? = null
     private var zCounter = 10
+    private val handler = Handler(Looper.getMainLooper())
     private val bg = Color(0xF20A1428)
     private val panel = Color(0xF2142340)
     private val blue = Color(0xFF087CFF)
